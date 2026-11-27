@@ -193,6 +193,12 @@ const be: Locale = {
     avgDaily: "Сярэдні выдатак у дзень", forecast: "Прагноз на канец месяца",
     byCategory: "Выдаткі па катэгорыях", balanceTrend: "Назапашаны вынік перыяду", by6Months: "Па месяцах (6 мес.)",
     back: "Назад",
+    fromAccount: "З рахунку", moreFields: "Час, каментар, фота",
+    tpl: {
+      title: "Шаблоны", apply: "Запоўніць форму па шаблоне", delete: "Выдаліць шаблон «{{name}}»",
+      save: "У шаблоны", saveHint: "Захаваць рахунак, катэгорыю, суму і каментар як шаблон",
+      saved: "Шаблон «{{name}}» захаваны", deleted: "Шаблон «{{name}}» выдалены",
+    },
     showMore: "Паказаць яшчэ", openTx: "Адкрыць аперацыю", peekCount: "Аперацый: {{count}}{{more}}",
     clickDayHint: "Націсніце — аперацыі за дзень", clickMonthHint: "Націсніце — адкрыць месяц",
     backToCurrent: "Да бягучага перыяду", netShort: "Вынік",

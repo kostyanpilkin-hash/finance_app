@@ -193,6 +193,12 @@ const en: Locale = {
     avgDaily: "Average daily spend", forecast: "Month-end forecast",
     byCategory: "Expenses by category", balanceTrend: "Running net for the period", by6Months: "By month (last 6)",
     back: "Back",
+    fromAccount: "From account", moreFields: "Time, comment, photo",
+    tpl: {
+      title: "Templates", apply: "Fill the form from this template", delete: "Delete template “{{name}}”",
+      save: "Save as template", saveHint: "Save the account, category, amount and comment as a template",
+      saved: "Template “{{name}}” saved", deleted: "Template “{{name}}” deleted",
+    },
     showMore: "Show more", openTx: "Open operation", peekCount: "Operations: {{count}}{{more}}",
     clickDayHint: "Click to see the day's operations", clickMonthHint: "Click to open this month",
     backToCurrent: "Back to current period", netShort: "Net",
