@@ -10,6 +10,32 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.4.1",
+    items: {
+      ru: [
+        "Форма операции перестроена: сумма и валюта наверху, счёт и категория выбираются одним нажатием",
+        "Частые категории — кнопками над списком, вторичные поля свёрнуты под «Время, комментарий, фото»",
+        "Шаблоны: кнопка «В шаблоны» сохраняет операцию, дальше она вносится в один клик",
+        "Перед сохранением — строка-итог: сколько, откуда, на что и чья операция",
+        "Бот: у каждого своя настройка «Спрашивать, чья операция» — экран «⚙ Настройки» или /settings",
+      ],
+      be: [
+        "Форма аперацыі перабудавана: сума і валюта ўверсе, рахунак і катэгорыя выбіраюцца адным націскам",
+        "Частыя катэгорыі — кнопкамі над спісам, другасныя палі згорнуты пад «Час, каментар, чэк»",
+        "Шаблоны: кнопка «У шаблоны» захоўвае аперацыю, далей яна ўносіцца ў адзін клік",
+        "Перад захаваннем — радок-вынік: колькі, адкуль, на што і чыя аперацыя",
+        "Бот: у кожнага свая налада «Пытацца, чыя аперацыя» — экран «⚙ Налады» або /settings",
+      ],
+      en: [
+        "Redesigned entry form: amount and currency on top, one-tap account and category picks",
+        "Frequent categories as chips above the list, secondary fields collapsed under “Time, note, receipt”",
+        "Templates: “Save as template” stores the entry, then it takes a single tap",
+        "A summary line before saving: how much, from where, what for and whose",
+        "Bot: a per-user “ask whose entry it is” setting — the ⚙ Settings screen or /settings",
+      ],
+    },
+  },
+  {
     version: "0.4.0",
     items: {
       ru: [
