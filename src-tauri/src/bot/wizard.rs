@@ -9,7 +9,6 @@ use serde::Serialize;
 /// Bump to resend the persistent reply keyboard to every chat.
 const KEYBOARD_VERSION: u32 = 1;
 const PAGE: usize = 10;
-const STEPS: i64 = 10;
 /// Currencies offered at the currency step (the account currency always comes first).
 const ENTRY_CURRENCIES: [&str; 4] = ["BYN", "USD", "EUR", "RUB"];
 
@@ -46,6 +45,7 @@ enum Step {
     TxDelete,
     Help,
     Undo,
+    Settings,
     Done,
 }
 
@@ -114,6 +114,8 @@ struct Draft {
     category: Option<String>,
     /// User the entry belongs to (defaults to the linked bot user).
     spender: Option<String>,
+    /// Whether to ask whose entry it is (per-user bot setting, default on).
+    ask_owner: bool,
     date: String,
     time: String,
     dated: bool,
@@ -158,6 +160,7 @@ impl Default for Draft {
             rate_source: None,
             category: None,
             spender: None,
+            ask_owner: true,
             date: report::today().to_string(),
             time: now_hm(),
             dated: false,
@@ -185,6 +188,7 @@ impl Draft {
             message_id: self.message_id,
             revision: self.revision,
             keyboard: self.keyboard,
+            ask_owner: self.ask_owner,
             ..Draft::default()
         }
     }
@@ -366,7 +370,15 @@ fn back_step(d: &Draft) -> Step {
         Category if d.currency.is_some() => ConvAmount,
         Category => Currency,
         ToAmount => ToAccount,
-        Date => Spender,
+        Date if d.ask_owner => Spender,
+        Date if d.kind == "transfer" => {
+            if d.credited.is_some() {
+                ToAmount
+            } else {
+                ToAccount
+            }
+        }
+        Date => Category,
         Spender if d.kind == "transfer" => {
             if d.credited.is_some() {
                 ToAmount
@@ -403,20 +415,44 @@ fn advance(d: &mut Draft, step: Step) {
     d.page = 0;
 }
 
+/// Move forward to the owner step, or straight to the date when the user
+/// turned the question off (the entry then stays with the author).
+fn advance_owner(d: &mut Draft) {
+    advance(
+        d,
+        if d.ask_owner {
+            Step::Spender
+        } else {
+            Step::Date
+        },
+    );
+}
+
+/// Total wizard steps: the owner step drops out when the question is off.
+fn total_steps(d: &Draft) -> i64 {
+    if d.ask_owner {
+        10
+    } else {
+        9
+    }
+}
+
 fn step_number(d: &Draft) -> i64 {
     use Step::*;
-    // Every kind has 10 steps now — the spender/owner step sits before the date.
+    // The owner step sits before the date; when it is switched off, the
+    // following steps move up by one so the counter has no gap.
+    let shift = i64::from(!d.ask_owner);
     match d.step {
         Amount => 1,
         Account => 2,
         Currency | ConvAmount => 3,
         Category | ToAccount | ToAmount => 4,
         Spender => 5,
-        Date | CustomDate => 6,
-        Time => 7,
-        Comment => 8,
-        Photo => 9,
-        _ => 10,
+        Date | CustomDate => 6 - shift,
+        Time => 7 - shift,
+        Comment => 8 - shift,
+        Photo => 9 - shift,
+        _ => total_steps(d),
     }
 }
 
@@ -778,6 +814,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                 vec![b("summary", "summary"), b("history", "history")],
                 vec![b("goals", "goals"), b("rates", "rates")],
                 vec![b("undo", "undo"), b("help", "help")],
+                vec![b("settings", "settings")],
             ]);
         }
         Done => text.push_str(&format!(
@@ -813,6 +850,20 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
             keys.push(vec![b("refresh", "refresh")]);
         }
         Help => text.push_str(&tr(l, "help_text")),
+        Settings => {
+            let on = d.ask_owner;
+            text.push_str(&format!(
+                "<b>{}</b>\n\n{}\n\n{}: <b>{}</b>",
+                tr(l, "settings"),
+                tr(l, "ask_owner_hint"),
+                tr(l, "ask_owner"),
+                tr(l, if on { "yes" } else { "no" }),
+            ));
+            keys.push(vec![b(
+                if on { "ask_off" } else { "ask_on" },
+                if on { "ask_owner:off" } else { "ask_owner:on" },
+            )]);
+        }
         Undo => {
             let found = d.undo_id.is_some();
             text.push_str(&tr(l, if found { "undo_question" } else { "no_undo" }));
@@ -931,7 +982,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
         }
         _ => {
             let n = step_number(d);
-            let steps = STEPS;
+            let steps = total_steps(d);
             let lines = entry_lines(state, d, l)?;
             text.push_str(&format!(
                 "<b>{}{}</b>\n{} {n}/{steps}\n{}{}\n\n",
@@ -1100,6 +1151,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
             | Rates
             | Help
             | Undo
+            | Settings
             | Goals
             | Goal
             | History
@@ -1213,6 +1265,7 @@ fn command(text: &str) -> Option<&'static str> {
         "/goals" => "goals",
         "/rates" => "rates",
         "/undo" => "undo",
+        "/settings" | "/настройки" => "settings",
         "/help" => "help",
         _ => {
             return ["ru", "be", "en"].iter().find_map(|l| {
@@ -1254,7 +1307,7 @@ fn apply_text(d: &mut Draft, lang: &str, text: &str) -> bool {
             } else {
                 d.credited = Some(n);
                 d.rate_source = Some("manual".into());
-                advance(d, Step::Spender);
+                advance_owner(d);
             }
         }
         Step::CustomDate => {
@@ -1314,6 +1367,7 @@ fn accepts(d: &Draft, action: &str) -> bool {
                 | Rates
                 | Help
                 | Undo
+                | Settings
                 | Goals
                 | Goal
                 | History
@@ -1325,9 +1379,17 @@ fn accepts(d: &Draft, action: &str) -> bool {
             Menu => {
                 matches!(
                     action,
-                    "balance" | "summary" | "history" | "goals" | "rates" | "undo" | "help"
+                    "balance"
+                        | "summary"
+                        | "history"
+                        | "goals"
+                        | "rates"
+                        | "undo"
+                        | "settings"
+                        | "help"
                 ) || matches!(action, "kind:expense" | "kind:income" | "kind:transfer")
             }
+            Settings => action.starts_with("ask_owner:"),
             Account | ToAccount | Category | Spender => {
                 action.starts_with("pick:") || action.starts_with("page:")
             }
@@ -1504,6 +1566,7 @@ fn open_screen(state: &AppState, ctx: &Ctx, d: &mut Draft, action: &str) -> Resu
         "goals" => d.step = Step::Goals,
         "rates" => d.step = Step::Rates,
         "help" => d.step = Step::Help,
+        "settings" => d.step = Step::Settings,
         "undo" => {
             d.undo_id = undo_id(state, ctx)?;
             d.step = Step::Undo;
@@ -1532,6 +1595,7 @@ pub(super) async fn callback(state: &AppState, ctx: &Ctx, cb: &TgCallback) -> Re
     }
     let chat = message.chat.id;
     let mut d = load(state, chat)?;
+    d.ask_owner = ctx.ask_owner;
     let parsed = cb
         .data
         .as_deref()
@@ -1612,9 +1676,25 @@ async fn action_apply(
             d.pending.clear();
             d.step = d.previous;
         }
-        "balance" | "summary" | "history" | "goals" | "rates" | "help" | "undo" => {
+        "balance" | "summary" | "history" | "goals" | "rates" | "help" | "settings" | "undo" => {
             *d = d.fresh();
             open_screen(state, ctx, d, action)?;
+        }
+        _ if action.starts_with("ask_owner:") => {
+            let user = ctx.db_user.clone().ok_or("unlinked chat")?;
+            let on = action.ends_with(":on");
+            state
+                .db
+                .write(|tx| {
+                    repos::setting_set(
+                        tx,
+                        &format!("bot_ask_owner_{user}"),
+                        if on { "1" } else { "0" },
+                    )
+                })
+                .map_err(|e| format!("setting write failed: {e}"))?;
+            d.ask_owner = on;
+            d.notice = tr(&ctx.lang, "setting_saved");
         }
         _ if action.starts_with("kind:") => {
             *d = d.fresh();
@@ -1705,7 +1785,7 @@ async fn action_apply(
                 advance(d, Step::Category);
             } else {
                 d.credited = Some(n);
-                advance(d, Step::Spender);
+                advance_owner(d);
             }
         }
         _ if action.starts_with("date:") => {
@@ -1744,11 +1824,7 @@ async fn action_apply(
                 }
                 Step::Category => {
                     d.category = Some(id.into());
-                    if !d.editing {
-                        d.step = Step::Spender;
-                    } else {
-                        advance(d, Step::Date);
-                    }
+                    advance_owner(d);
                 }
                 Step::Spender => {
                     d.spender = Some(id.into());
@@ -1763,7 +1839,7 @@ async fn action_apply(
                     if different {
                         d.step = Step::ToAmount;
                     } else {
-                        advance(d, Step::Spender);
+                        advance_owner(d);
                     }
                 }
                 _ => {}
@@ -1898,9 +1974,11 @@ pub(super) async fn message(state: &AppState, tg: &Tg, m: &TgMessage) -> Result<
     let ctx = Ctx {
         tg: tg.clone(),
         lang: user_lang(state, user.as_ref()),
+        ask_owner: ask_owner(state, user.as_ref()),
         db_user: user,
     };
     let mut d = load(state, chat)?;
+    d.ask_owner = ctx.ask_owner;
     let text = m.text.as_deref().unwrap_or("");
     d.notice.clear();
     if text.trim().starts_with("/start") || d.keyboard < KEYBOARD_VERSION {
@@ -2237,6 +2315,7 @@ mod tests {
             },
             db_user: Some(user),
             lang: "en".into(),
+            ask_owner: true,
         };
         let d = Draft {
             step: Step::Review,
@@ -2665,5 +2744,196 @@ mod tests {
         d.step = Step::ToAccount;
         assert!(choices(state, &d).unwrap().is_empty());
         assert!(parse_minor("9223372036854775807").is_none());
+    }
+
+    #[test]
+    fn settings_command_and_screen() {
+        assert_eq!(command("/settings"), Some("settings"));
+        assert_eq!(command("/настройки"), Some("settings"));
+        assert_eq!(command("/settings@FinanceBot"), Some("settings"));
+        let mut d = Draft {
+            step: Step::Settings,
+            ..Draft::default()
+        };
+        assert!(accepts(&d, "ask_owner:off") && accepts(&d, "ask_owner:on"));
+        assert!(accepts(&d, "menu") && !accepts(&d, "cancel") && !accepts(&d, "save"));
+        let menu = Draft::default();
+        assert!(accepts(&menu, "settings"));
+        d.step = Step::Menu;
+        assert_eq!(
+            back_step(&Draft {
+                step: Step::Settings,
+                ..Draft::default()
+            }),
+            Step::Menu
+        );
+    }
+
+    #[test]
+    fn step_numbers_shift_without_owner_question() {
+        let mut d = Draft {
+            step: Step::Date,
+            ..Draft::default()
+        };
+        assert_eq!((step_number(&d), total_steps(&d)), (6, 10));
+        d.ask_owner = false;
+        assert_eq!((step_number(&d), total_steps(&d)), (5, 9));
+        d.step = Step::Time;
+        assert_eq!(step_number(&d), 6);
+        d.step = Step::Photo;
+        assert_eq!(step_number(&d), 8);
+        d.step = Step::Review;
+        assert_eq!(step_number(&d), 9);
+        d.ask_owner = true;
+        assert_eq!(step_number(&d), 10);
+    }
+
+    #[test]
+    fn back_from_date_skips_owner_when_off() {
+        // Expense: date goes back to the category.
+        let mut d = Draft {
+            step: Step::Date,
+            ask_owner: false,
+            ..Draft::default()
+        };
+        assert_eq!(back_step(&d), Step::Category);
+        // Transfer: back to the recipient or to the credited amount.
+        d.kind = "transfer".into();
+        assert_eq!(back_step(&d), Step::ToAccount);
+        d.credited = Some(200);
+        assert_eq!(back_step(&d), Step::ToAmount);
+        // With the question on nothing changes.
+        d.ask_owner = true;
+        assert_eq!(back_step(&d), Step::Spender);
+        // fresh() keeps the flag across draft resets.
+        let fresh = Draft {
+            ask_owner: false,
+            ..Draft::default()
+        }
+        .fresh();
+        assert!(!fresh.ask_owner);
+    }
+
+    #[test]
+    fn old_drafts_default_to_asking() {
+        let d: Draft = serde_json::from_value(json!({"step": "Menu"})).unwrap();
+        assert!(d.ask_owner);
+    }
+
+    #[test]
+    fn expense_skips_owner_step_when_off() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        let cat = d.category.clone().unwrap();
+        // The real flow assigns the author when the entry starts (open_screen).
+        d.spender = ctx.db_user.clone();
+        // With the question on the category leads to the owner step.
+        d.step = Step::Category;
+        tauri::async_runtime::block_on(action_apply(
+            state,
+            &ctx,
+            42,
+            &mut d,
+            &format!("pick:{cat}"),
+        ))
+        .unwrap();
+        assert_eq!(d.step, Step::Spender);
+        // Off: straight to the date, owner stays with the linked user.
+        let mut off = Draft {
+            ask_owner: false,
+            step: Step::Category,
+            ..d.clone()
+        };
+        tauri::async_runtime::block_on(action_apply(
+            state,
+            &ctx,
+            42,
+            &mut off,
+            &format!("pick:{cat}"),
+        ))
+        .unwrap();
+        assert_eq!(off.step, Step::Date);
+        assert_eq!(off.spender.as_deref(), ctx.db_user.as_deref());
+        // Editing a category still returns to the review card either way.
+        let mut edit = Draft {
+            ask_owner: false,
+            step: Step::Category,
+            editing: true,
+            ..d.clone()
+        };
+        tauri::async_runtime::block_on(action_apply(
+            state,
+            &ctx,
+            42,
+            &mut edit,
+            &format!("pick:{cat}"),
+        ))
+        .unwrap();
+        assert_eq!(edit.step, Step::Review);
+        // The owner stays editable from the review card even when the question is off.
+        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut edit, "edit:spender"))
+            .unwrap();
+        assert_eq!(edit.step, Step::Spender);
+    }
+
+    #[test]
+    fn transfer_skips_owner_step_when_off() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        let byn = add_account(state, &ctx, "card", "BYN");
+        let usd = add_account(state, &ctx, "card", "USD");
+        d.ask_owner = false;
+        d.kind = "transfer".into();
+        // Same currency: the recipient pick leads straight to the date.
+        d.step = Step::ToAccount;
+        tauri::async_runtime::block_on(action_apply(
+            state,
+            &ctx,
+            42,
+            &mut d,
+            &format!("pick:{byn}"),
+        ))
+        .unwrap();
+        assert_eq!(d.step, Step::Date);
+        // Cross-currency: the credited amount (typed or rate-picked) does the same.
+        d.step = Step::ToAccount;
+        tauri::async_runtime::block_on(action_apply(
+            state,
+            &ctx,
+            42,
+            &mut d,
+            &format!("pick:{usd}"),
+        ))
+        .unwrap();
+        assert_eq!(d.step, Step::ToAmount);
+        assert!(apply_text(&mut d, "en", "100"));
+        assert_eq!(d.step, Step::Date);
+    }
+
+    #[test]
+    fn ask_owner_setting_is_per_user() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        let user = ctx.db_user.clone().unwrap();
+        // Default on, independent per user, on for unlinked chats.
+        assert!(ask_owner(state, Some(&user)));
+        assert!(ask_owner(state, Some(&"another-user".to_string())));
+        assert!(ask_owner(state, None));
+        // The toggle writes the setting, flips the draft and confirms.
+        d.step = Step::Settings;
+        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "ask_owner:off"))
+            .unwrap();
+        assert!(!d.ask_owner);
+        assert_eq!(d.notice, tr("en", "setting_saved"));
+        assert!(!ask_owner(state, Some(&user)));
+        assert!(ask_owner(state, Some(&"another-user".to_string())));
+        // Back on, same round trip.
+        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "ask_owner:on"))
+            .unwrap();
+        assert!(d.ask_owner);
+        assert!(ask_owner(state, Some(&user)));
     }
 }

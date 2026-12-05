@@ -231,6 +231,8 @@ struct Ctx {
     tg: Tg,
     db_user: Option<String>, // linked users.id
     lang: String,
+    /// Whether the wizard asks this user whose entry it is (per-user setting).
+    ask_owner: bool,
 }
 
 fn linked_user(state: &AppState, chat: i64) -> Option<String> {
@@ -245,6 +247,21 @@ fn linked_user(state: &AppState, chat: i64) -> Option<String> {
             .map_err(|e| e.into())
         })
         .ok()
+}
+
+/// Per-user wizard preference: ask whose entry it is (default on).
+/// Stored on the host in `settings` as `bot_ask_owner_<user_id>` ("1"/"0").
+fn ask_owner(state: &AppState, user_id: Option<&String>) -> bool {
+    user_id
+        .and_then(|u| {
+            state
+                .db
+                .with_read_conn(|c| repos::setting_get(c, &format!("bot_ask_owner_{u}")))
+                .ok()
+                .flatten()
+        })
+        .map(|v| v != "0")
+        .unwrap_or(true)
 }
 
 /// The bot speaks the app's language (shared by both users).
@@ -334,6 +351,7 @@ async fn set_commands(tg: &Tg, lang: &str) {
         ("goals", "cmd_goals"),
         ("rates", "cmd_rates"),
         ("undo", "cmd_undo"),
+        ("settings", "cmd_settings"),
         ("help", "cmd_help"),
     ]
     .into_iter()
@@ -361,6 +379,7 @@ async fn handle_update(app_state: &AppState, tg: &Tg, u: &TgUpdate) -> Result<()
         let ctx = Ctx {
             tg: tg.clone(),
             lang: user_lang(app_state, user.as_ref()),
+            ask_owner: ask_owner(app_state, user.as_ref()),
             db_user: user,
         };
         wizard::callback(app_state, &ctx, cb).await
