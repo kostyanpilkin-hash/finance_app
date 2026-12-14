@@ -293,6 +293,11 @@ const MIGRATIONS: &[&[&str]] = &[
             PRIMARY KEY (kind, currency, valid_from)
         )",
     ],
+    // ---- v8: manual order of goals; backfill by name so every device agrees ----
+    &[
+        "ALTER TABLE goals ADD COLUMN sort INTEGER NOT NULL DEFAULT 0",
+        "UPDATE goals SET sort = (SELECT COUNT(*) FROM goals g2 WHERE g2.name < goals.name OR (g2.name = goals.name AND g2.id < goals.id)) + 1",
+    ],
 ];
 
 /// Schema version stored in `meta`, 0 for a fresh or unreadable db.
@@ -372,7 +377,7 @@ mod tests {
                VALUES ('t1', 'expense', '2026-11-01T10:00:00', 'a1', 100, 't', 't');",
         )
         .unwrap();
-        migrate(&c).unwrap();
+        migrate_upto(&c, 7).unwrap();
         assert_eq!(stored_version(&c), 7);
         assert!(cols(&c, "accounts").iter().any(|n| n == "rate_source"));
         assert!(cols(&c, "transactions").iter().any(|n| n == "rate_source"));
@@ -391,5 +396,26 @@ mod tests {
         assert!(c
             .execute("UPDATE transactions SET rate_source = 'foo'", [])
             .is_err());
+    }
+
+    #[test]
+    fn migration_v8_backfills_goal_order_by_name() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate_upto(&c, 7).unwrap();
+        c.execute_batch(
+            "INSERT INTO goals (id, name, target_minor, created_at, updated_at) VALUES
+               ('g1', 'Б', 100, 't', 't'), ('g2', 'А', 100, 't', 't'), ('g3', 'В', 100, 't', 't');",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(stored_version(&c), 8);
+        let order: Vec<String> = c
+            .prepare("SELECT id FROM goals ORDER BY sort")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(order, ["g2", "g1", "g3"]);
     }
 }

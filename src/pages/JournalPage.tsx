@@ -167,6 +167,15 @@ export function JournalPage() {
         }) + comment
       );
     }
+    if (e.entity === "goals" && v.name != null) {
+      const cur = String(v.currency ?? "BYN");
+      return t("ui.journal.goalSummary", {
+        name: String(v.name),
+        current: formatMinor(Number(v.currentMinor ?? 0), cur),
+        target: formatMinor(Number(v.targetMinor ?? 0), cur),
+        action: t(`ui.action.${e.action}`, e.action).toLowerCase(),
+      });
+    }
     const name = v.name ?? v.title;
     if (name == null) return null;
     return t("ui.journal.entityAction", {

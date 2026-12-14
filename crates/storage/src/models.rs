@@ -74,7 +74,8 @@ impl Entity {
     pub fn order_by(self) -> &'static str {
         match self {
             Entity::Users | Entity::Accounts | Entity::Categories => "sort, name",
-            Entity::Goals | Entity::Reminders => "name, id",
+            Entity::Goals => "sort, name, id",
+            Entity::Reminders => "name, id",
             Entity::Transactions => "occurred_at DESC, id",
             Entity::SharedSettings => "key",
             _ => "seq, id",
@@ -223,6 +224,8 @@ pub struct Goal {
     pub color: String,
     pub icon: String,
     pub archived: i64,
+    #[serde(default)]
+    pub sort: i64,
     #[serde(flatten)]
     pub sync: SyncFields,
 }

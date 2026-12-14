@@ -1005,8 +1005,33 @@ pub fn goal_upsert(
     set_default(map, "color", json!("#059669"));
     set_default(map, "icon", json!("target"));
     set_default(map, "archived", json!(0));
+    set_default(map, "sort", json!(next_sort(conn, "goals")?));
     apply(db, conn, actor, Entity::Goals, Op::Upsert, &id, Some(input))?;
     get_row(conn, Entity::Goals, &id)
+}
+
+/// Stores the manual order: `ids` get sort 1..n in the given sequence; rows
+/// already in place are skipped so no empty journal entries appear.
+pub fn goal_reorder(
+    conn: &Connection,
+    db: &crate::db::Db,
+    actor: &crate::models::Actor,
+    ids: &[String],
+) -> Result<(), Error> {
+    for (i, id) in ids.iter().enumerate() {
+        let want = i as i64 + 1;
+        let cur: Option<i64> = conn
+            .query_row(
+                "SELECT sort FROM goals WHERE id = ?1 AND deleted_at IS NULL",
+                [id],
+                |r| r.get(0),
+            )
+            .ok();
+        if cur.is_some_and(|c| c != want) {
+            goal_upsert(conn, db, actor, json!({"id": id, "sort": want}))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn reminder_upsert(

@@ -555,6 +555,33 @@ mod tests {
         .unwrap();
     }
 
+    /// New goals go to the end; reorder rewrites only the rows that moved.
+    #[test]
+    fn goal_reorder_sets_manual_order() {
+        let d = db();
+        d.with_conn(|c| {
+            let a = actor(&d);
+            let mk = |n: &str| repos::goal_upsert(c, &d, &a, json!({"name":n,"targetMinor":1000}));
+            let (g1, g2, g3) = (mk("Б")?, mk("А")?, mk("В")?);
+            let ids = |c: &_| -> Vec<String> {
+                repos::list_rows(c, Entity::Goals, false)
+                    .unwrap()
+                    .iter()
+                    .map(|r| r["name"].as_str().unwrap().to_string())
+                    .collect()
+            };
+            assert_eq!(ids(c), ["Б", "А", "В"]);
+            let id = |g: &serde_json::Value| g["id"].as_str().unwrap().to_string();
+            repos::goal_reorder(c, &d, &a, &[id(&g3), id(&g1), id(&g2)])?;
+            assert_eq!(ids(c), ["В", "Б", "А"]);
+            let v = db::row_json(c, "goals", &id(&g3))?.unwrap()["version"].clone();
+            repos::goal_reorder(c, &d, &a, &[id(&g3), id(&g1), id(&g2)])?;
+            assert_eq!(db::row_json(c, "goals", &id(&g3))?.unwrap()["version"], v);
+            Ok(())
+        })
+        .unwrap();
+    }
+
     /// Backup → stage → apply roundtrip on an encrypted db in a temp dir.
     #[test]
     fn staged_restore_roundtrip() {

@@ -324,6 +324,13 @@ pub async fn goal_upsert(state: State<'_, AppState>, input: Value) -> Result<Val
 }
 
 #[tauri::command]
+pub async fn goal_reorder(state: State<'_, AppState>, ids: Vec<String>) -> Result<(), String> {
+    state
+        .write(move |c, db, a| repos::goal_reorder(c, db, a, &ids))
+        .await
+}
+
+#[tauri::command]
 pub async fn reminder_upsert(state: State<'_, AppState>, input: Value) -> Result<Value, String> {
     state
         .write(move |c, db, a| repos::reminder_upsert(c, db, a, input))

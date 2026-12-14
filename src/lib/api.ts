@@ -82,6 +82,7 @@ export const api = {
   analyticsMonthly: (from: string, to: string, currency?: string) =>
     invoke<Bucket[]>("analytics_monthly", { from, to, currency }),
   journal: <T = unknown>(filter: JournalFilter) => invoke<T[]>("journal", { filter }),
+  goalReorder: (ids: string[]) => invoke<void>("goal_reorder", { ids }),
   goalUpsert: <T = unknown>(input: Record<string, unknown>) => invoke<T>("goal_upsert", { input }),
   reminderUpsert: <T = unknown>(input: Record<string, unknown>) => invoke<T>("reminder_upsert", { input }),
   reminderResolve: (id: string, status: string, createTx?: Record<string, unknown>) =>

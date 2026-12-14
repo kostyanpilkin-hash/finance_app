@@ -59,6 +59,7 @@ pub fn run() {
             commands::analytics_monthly,
             commands::journal,
             commands::goal_upsert,
+            commands::goal_reorder,
             commands::reminder_upsert,
             commands::reminder_resolve,
             commands::reminders_due,
