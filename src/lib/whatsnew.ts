@@ -10,6 +10,32 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.5.0",
+    items: {
+      ru: [
+        "Вкладка «Цели» перестроена: цели разложены по блокам «В процессе», «Просроченные», «Достигнутые» и «Архив»",
+        "Порядок целей задаётся перетаскиванием за ручку — мышью или с клавиатуры",
+        "На карточке: «осталось набрать», срок с подсказкой, бейдж привязанного счёта",
+        "«В архив» теперь архивирует, а не удаляет — с кнопкой «Отменить» и восстановлением",
+        "Создание, правка и пополнение цели открываются в окне",
+      ],
+      be: [
+        "Укладка «Мэты» перабудавана: мэты раскладзены па блоках «У працэсе», «Пратэрмінаваныя», «Дасягнутыя» і «Архіў»",
+        "Парадак мэтаў задаецца перацягваннем за ручку — мышкай ці з клавіятуры",
+        "На картцы: «засталося назбіраць», тэрмін з падказкай, бейдж прывязанага рахунку",
+        "«У архіў» цяпер архівуе, а не выдаляе — з кнопкай «Адмяніць» і аднаўленнем",
+        "Стварэнне, праўка і папаўненне мэты адкрываюцца ў акне",
+      ],
+      en: [
+        "Goals rebuilt: sorted into In progress, Overdue, Reached and Archive blocks",
+        "Order goals by dragging the handle — mouse or keyboard",
+        "Cards show the amount left, the deadline hint and the linked account badge",
+        "Archive now archives instead of deleting — with an Undo button and restore",
+        "Creating, editing and topping up a goal open in a dialog",
+      ],
+    },
+  },
+  {
     version: "0.4.1",
     items: {
       ru: [
