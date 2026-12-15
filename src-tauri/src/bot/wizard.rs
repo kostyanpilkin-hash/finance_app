@@ -1183,22 +1183,22 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
 }
 
 fn push_pages(d: &Draft, len: usize, keys: &mut Vec<Vec<Btn>>) {
-    let mut pages = Vec::new();
-    if d.page > 0 {
-        pages.push(Btn::new(
-            "◀️".into(),
-            format!("{}:page:{}", d.revision, d.page - 1),
-        ));
+    if len <= PAGE {
+        return;
     }
-    if (d.page + 1) * PAGE < len {
-        pages.push(Btn::new(
-            "▶️".into(),
-            format!("{}:page:{}", d.revision, d.page + 1),
-        ));
-    }
-    if !pages.is_empty() {
-        keys.push(pages);
-    }
+    let prev = Btn::new(
+        "◀️".into(),
+        format!("{}:page:{}", d.revision, d.page.saturating_sub(1)),
+    );
+    let next = Btn::new("▶️".into(), format!("{}:page:{}", d.revision, d.page + 1));
+    keys.push(vec![
+        if d.page == 0 { prev.disabled() } else { prev },
+        if (d.page + 1) * PAGE >= len {
+            next.disabled()
+        } else {
+            next
+        },
+    ]);
 }
 
 /// Edits the active card in place, or (with `fresh`) retires it and sends a new one
@@ -2865,6 +2865,31 @@ mod tests {
         for plain in ["gop:sub", "gop:archive", "gop:target", "gop:rename"] {
             assert_eq!(styled(&d, plain), None, "{plain}");
         }
+    }
+
+    #[test]
+    fn pagination_row_is_stable() {
+        let mut d = Draft {
+            revision: 7,
+            ..Draft::default()
+        };
+        let pages = |d: &Draft, len: usize| {
+            let mut keys = Vec::new();
+            push_pages(d, len, &mut keys);
+            keys
+        };
+        let keys = pages(&d, PAGE + 1);
+        assert_eq!(keys[0].len(), 2);
+        assert!(keys[0][0].disabled && !keys[0][1].disabled);
+        assert_eq!(keys[0][1].action, "7:page:1");
+        d.page = 1;
+        let keys = pages(&d, PAGE + 1);
+        assert!(!keys[0][0].disabled && keys[0][1].disabled);
+        assert_eq!(keys[0][0].action, "7:page:0");
+        let keys = pages(&d, 2 * PAGE + 1);
+        assert!(!keys[0][0].disabled && !keys[0][1].disabled);
+        assert!(pages(&d, PAGE).is_empty());
+        assert!(pages(&d, 0).is_empty());
     }
 
     #[test]
