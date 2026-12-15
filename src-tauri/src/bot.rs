@@ -219,10 +219,73 @@ impl Tg {
 
 // ---------- shared helpers ----------
 
-fn kb(rows: Vec<Vec<(String, String)>>) -> Value {
+/// Inline button: callback `action`, optional colour (`danger`/`success`/`primary`),
+/// or a disabled placeholder that keeps the row layout stable.
+#[derive(Clone)]
+struct Btn {
+    text: String,
+    action: String,
+    style: Option<&'static str>,
+    disabled: bool,
+}
+
+impl Btn {
+    fn new(text: String, action: String) -> Self {
+        Btn {
+            text,
+            action,
+            style: None,
+            disabled: false,
+        }
+    }
+
+    fn danger(self) -> Self {
+        Btn {
+            style: Some("danger"),
+            ..self
+        }
+    }
+
+    fn success(self) -> Self {
+        Btn {
+            style: Some("success"),
+            ..self
+        }
+    }
+
+    fn primary(self) -> Self {
+        Btn {
+            style: Some("primary"),
+            ..self
+        }
+    }
+
+    fn disabled(self) -> Self {
+        Btn {
+            disabled: true,
+            ..self
+        }
+    }
+
+    fn json(self) -> Value {
+        let mut b = json!({"text": self.text});
+        if let Some(s) = self.style {
+            b["style"] = json!(s);
+        }
+        // The server drops `disabled` when `callback_data` is also set.
+        if self.disabled {
+            b["disabled"] = json!({});
+        } else {
+            b["callback_data"] = json!(self.action);
+        }
+        b
+    }
+}
+
+fn kb(rows: Vec<Vec<Btn>>) -> Value {
     json!({
         "inline_keyboard": rows.into_iter().map(|r| {
-            r.into_iter().map(|(t, d)| json!({"text": t, "callback_data": d})).collect::<Vec<_>>()
+            r.into_iter().map(Btn::json).collect::<Vec<_>>()
         }).collect::<Vec<_>>()
     })
 }
@@ -514,4 +577,26 @@ pub fn tg_disconnect(db: &finance_storage::db::Db) -> Result<(), String> {
         repos::setting_set(c, "tg_enabled", "0")
     })
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kb_serializes_style_and_disabled() {
+        let v = kb(vec![vec![
+            Btn::new("a".into(), "act:1".into()).danger(),
+            Btn::new("b".into(), "act:2".into()).disabled(),
+        ]]);
+        let row = &v["inline_keyboard"][0];
+        assert_eq!(row[0]["style"], "danger");
+        assert_eq!(row[0]["callback_data"], "act:1");
+        assert!(row[1]["disabled"].is_object());
+        assert!(row[1].get("callback_data").is_none());
+        let plain = kb(vec![vec![Btn::new("c".into(), "act:3".into())]]);
+        let b = &plain["inline_keyboard"][0][0];
+        assert!(b.get("style").is_none() && b.get("disabled").is_none());
+        assert_eq!(b["callback_data"], "act:3");
+    }
 }

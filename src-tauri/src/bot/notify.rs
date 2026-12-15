@@ -259,10 +259,10 @@ async fn send_reminders(state: &AppState, tg: &Tg, due: NaiveDate) -> Result<(),
         let id = r["id"].as_str().unwrap_or("");
         let next = r["nextDue"].as_str().unwrap_or("");
         let keyboard = kb(vec![
-            vec![(tr(&lang, "paid"), format!("rem:p:{id}:{next}"))],
+            vec![Btn::new(tr(&lang, "paid"), format!("rem:p:{id}:{next}"))],
             vec![
-                (tr(&lang, "rem_skip"), format!("rem:s:{id}:{next}")),
-                (tr(&lang, "rem_later"), format!("rem:l:{id}:{next}")),
+                Btn::new(tr(&lang, "rem_skip"), format!("rem:s:{id}:{next}")),
+                Btn::new(tr(&lang, "rem_later"), format!("rem:l:{id}:{next}")),
             ],
         ]);
         let text = reminder_text(state, &lang, &r);

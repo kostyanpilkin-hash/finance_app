@@ -356,8 +356,8 @@ fn choices(state: &AppState, d: &Draft) -> Result<Vec<Value>, String> {
     Ok(values)
 }
 
-fn button(d: &Draft, lang: &str, key: &str, action: &str) -> (String, String) {
-    (tr(lang, key), format!("{}:{action}", d.revision))
+fn button(d: &Draft, lang: &str, key: &str, action: &str) -> Btn {
+    Btn::new(tr(lang, key), format!("{}:{action}", d.revision))
 }
 
 fn back_step(d: &Draft) -> Step {
@@ -517,7 +517,7 @@ async fn prepare_fx(state: &AppState, d: &mut Draft) {
 }
 
 /// Suggestion text and buttons for the ConvAmount ("conv") / ToAmount ("credit") step.
-fn fx_view(d: &Draft, l: &str, text: &mut String, keys: &mut Vec<Vec<(String, String)>>) {
+fn fx_view(d: &Draft, l: &str, text: &mut String, keys: &mut Vec<Vec<Btn>>) {
     let Some(fx) = &d.fx else {
         return;
     };
@@ -535,12 +535,12 @@ fn fx_view(d: &Draft, l: &str, text: &mut String, keys: &mut Vec<Vec<(String, St
         ));
         return;
     }
-    keys.push(vec![(
+    keys.push(vec![Btn::new(
         format!("≈ {amount} · {label}"),
         format!("{}:{prefix}:rate", d.revision),
     )]);
     if let Some(n) = fx.nbrb {
-        keys.push(vec![(
+        keys.push(vec![Btn::new(
             format!("{}: {}", tr(l, "by_nbrb"), money(n, &fx.currency)),
             format!("{}:{prefix}:nbrb", d.revision),
         )]);
@@ -797,7 +797,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
     use Step::*;
     let l = ctx.lang.as_str();
     let b = |key: &str, action: &str| button(d, l, key, action);
-    let mut keys: Vec<Vec<(String, String)>> = Vec::new();
+    let mut keys: Vec<Vec<Btn>> = Vec::new();
     let mut text = format!("<b>{}</b>\n", tr(l, "title"));
     match d.step {
         Menu => {
@@ -900,12 +900,12 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                 let id = r["id"].as_str().unwrap_or("");
                 if d.step == Goals {
                     text.push_str(&format!("\n{}\n", goal_text(r, l)));
-                    keys.push(vec![(
+                    keys.push(vec![Btn::new(
                         format!("🎯 {}", r["name"].as_str().unwrap_or("—")),
                         format!("{}:goal:{id}", d.revision),
                     )]);
                 } else {
-                    keys.push(vec![(
+                    keys.push(vec![Btn::new(
                         tx_button(state, r, l),
                         format!("{}:tx:{id}", d.revision),
                     )]);
@@ -1021,7 +1021,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
             }
             match d.step {
                 Currency => {
-                    keys.push(vec![(
+                    keys.push(vec![Btn::new(
                         format!(
                             "{} {acc_cur} · {}",
                             currency_flag(&acc_cur),
@@ -1029,11 +1029,11 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                         ),
                         format!("{}:cur:{acc_cur}", d.revision),
                     )]);
-                    let others: Vec<(String, String)> = ENTRY_CURRENCIES
+                    let others: Vec<Btn> = ENTRY_CURRENCIES
                         .iter()
                         .filter(|c| **c != acc_cur)
                         .map(|c| {
-                            (
+                            Btn::new(
                                 format!("{} {c}", currency_flag(c)),
                                 format!("{}:cur:{c}", d.revision),
                             )
@@ -1076,7 +1076,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                                         }
                                         _ => account_label(r),
                                     };
-                                    (
+                                    Btn::new(
                                         label,
                                         format!(
                                             "{}:pick:{}",
@@ -1098,7 +1098,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                     keys.push(vec![b("other", "date:other")]);
                 }
                 Time => {
-                    keys.push(vec![(
+                    keys.push(vec![Btn::new(
                         format!("{} {}", tr(l, "now"), now_hm()),
                         format!("{}:time:now", d.revision),
                     )]);
@@ -1167,13 +1167,19 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
     Ok((text, kb(keys)))
 }
 
-fn push_pages(d: &Draft, len: usize, keys: &mut Vec<Vec<(String, String)>>) {
+fn push_pages(d: &Draft, len: usize, keys: &mut Vec<Vec<Btn>>) {
     let mut pages = Vec::new();
     if d.page > 0 {
-        pages.push(("◀️".into(), format!("{}:page:{}", d.revision, d.page - 1)));
+        pages.push(Btn::new(
+            "◀️".into(),
+            format!("{}:page:{}", d.revision, d.page - 1),
+        ));
     }
     if (d.page + 1) * PAGE < len {
-        pages.push(("▶️".into(), format!("{}:page:{}", d.revision, d.page + 1)));
+        pages.push(Btn::new(
+            "▶️".into(),
+            format!("{}:page:{}", d.revision, d.page + 1),
+        ));
     }
     if !pages.is_empty() {
         keys.push(pages);
