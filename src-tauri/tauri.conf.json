@@ -62,7 +62,8 @@
         "displayLanguageSelector": false,
         "installMode": "currentUser",
         "headerImage": "installer/nsis-header.bmp",
-        "sidebarImage": "installer/nsis-sidebar.bmp"
+        "sidebarImage": "installer/nsis-sidebar.bmp",
+        "template": "installer/installer.nsi"
       }
     },
     "macOS": {

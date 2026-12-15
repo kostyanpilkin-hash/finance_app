@@ -32,3 +32,4 @@ graphify-out/
 .codex/
 .impeccable/config.local.json
 .impeccable/hook.cache.json
+.superpowers/

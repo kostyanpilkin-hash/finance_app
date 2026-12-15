@@ -24,6 +24,7 @@
 
 - Проверки: `npx tsc --noEmit`, `npm run lint`, `npm test`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Установщик: `npm run build:installer` → MSI + NSIS в `installers/<дата>/`.
+- NSIS-установщик — форк шаблона Tauri (`src-tauri/installer/installer.nsi`, handlebars-переменные сохранены) с одним брендированным окном на nsDialogs. Картинки/`brand-assets.nsh` — `python scripts/generate-installer-images.py` (коммитятся). Правка вёрстки: UI-слой (`BRAND_*` макросы, `BrandMasterTick`) пересчитывает геометрию окна по таймеру — не оставлять `FileOpen`/диагностику в тике; не создавать второй `nsDialogs::Create` без `Show` (роняет процесс). В скриптах NSIS из python-героев `` в строках превращается в backspace — писать пути через `chr(92)`.
 - macOS собирается только в CI (`release.yml`, universal-apple-darwin).
 
 ## Граф кода (graphify)
