@@ -50,9 +50,28 @@
       "icons/icon.ico"
     ],
     "category": "Finance",
+    "publisher": "Финансы",
     "windows": {
-      "wix": { "language": "ru-RU" },
-      "nsis": { "languages": ["Russian", "English"], "displayLanguageSelector": false }
+      "wix": {
+        "language": "ru-RU",
+        "bannerPath": "installer/wix-banner.bmp",
+        "dialogImagePath": "installer/wix-dialog.bmp"
+      },
+      "nsis": {
+        "languages": ["Russian", "English"],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser",
+        "headerImage": "installer/nsis-header.bmp",
+        "sidebarImage": "installer/nsis-sidebar.bmp"
+      }
+    },
+    "macOS": {
+      "dmg": {
+        "background": "installer/dmg-background.png",
+        "windowSize": { "height": 400, "width": 660 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
     },
     "shortDescription": "Учёт семейного бюджета",
     "longDescription": "Счета и карты, категории, аналитика, отчёты и Telegram-бот для учёта семейного бюджета",
