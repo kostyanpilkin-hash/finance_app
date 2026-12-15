@@ -874,12 +874,15 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
             let found = d.undo_id.is_some();
             text.push_str(&tr(l, if found { "undo_question" } else { "no_undo" }));
             if found {
-                keys.push(vec![b("undo_confirm", "undo_yes")]);
+                keys.push(vec![b("undo_confirm", "undo_yes").danger()]);
             }
         }
         Cancel => {
             text.push_str(&tr(l, "cancel_question"));
-            keys.push(vec![b("discard", "discard"), b("continue", "continue")]);
+            keys.push(vec![
+                b("discard", "discard").danger(),
+                b("continue", "continue").primary(),
+            ]);
         }
         Goals | History => {
             let all = choices(state, d)?;
@@ -951,7 +954,10 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                 .ok_or("goal unavailable")?;
             text.push_str(&goal_text(&goal, l));
             if d.step == Goal {
-                keys.push(vec![b("goal_add", "gop:add"), b("goal_sub", "gop:sub")]);
+                keys.push(vec![
+                    b("goal_add", "gop:add").success(),
+                    b("goal_sub", "gop:sub"),
+                ]);
                 keys.push(vec![
                     b("goal_target", "gop:target"),
                     b("goal_rename", "gop:rename"),
@@ -979,10 +985,13 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                 None => text.push_str(&tr(l, "tx_missing")),
             }
             if d.step == TxView {
-                keys.push(vec![b("edit", "txedit"), b("delete", "txdel")]);
+                keys.push(vec![
+                    b("edit", "txedit").primary(),
+                    b("delete", "txdel").danger(),
+                ]);
             } else {
                 text.push_str(&format!("\n\n<b>{}</b>", tr(l, "delete_question")));
-                keys.push(vec![b("delete_yes", "txdel_yes")]);
+                keys.push(vec![b("delete_yes", "txdel_yes").danger()]);
             }
             keys.push(vec![b("back", "back")]);
         }
@@ -1109,16 +1118,16 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                         format!("{}:time:now", d.revision),
                     )]);
                     if !d.editing {
-                        keys.push(vec![b("save_now", "save_now")]);
+                        keys.push(vec![b("save_now", "save_now").success()]);
                     }
                 }
                 Comment | Photo => {
                     keys.push(vec![b("skip", "skip")]);
                     if !d.editing {
-                        keys.push(vec![b("save_now", "save_now")]);
+                        keys.push(vec![b("save_now", "save_now").success()]);
                     }
                 }
-                Review => keys.push(vec![b("save", "save"), b("edit", "edit")]),
+                Review => keys.push(vec![b("save", "save").success(), b("edit", "edit")]),
                 Edit => {
                     let choice = if d.kind == "transfer" {
                         "destination"
@@ -1142,12 +1151,12 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
                         ]);
                     }
                     if d.existing {
-                        keys.push(vec![b("save", "save")]);
+                        keys.push(vec![b("save", "save").success()]);
                     }
                 }
                 _ => {}
             }
-            keys.push(vec![b("back", "back"), b("cancel", "cancel")]);
+            keys.push(vec![b("back", "back"), b("cancel", "cancel").danger()]);
         }
     }
     if matches!(
@@ -2797,6 +2806,65 @@ mod tests {
         assert_eq!(row[0]["style"], "danger");
         assert_eq!(row[1]["style"], "success");
         assert!(reply["keyboard"][1][0].get("style").is_none());
+    }
+
+    #[test]
+    fn wizard_action_buttons_carry_styles() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        let styled = |d: &Draft, action: &str| {
+            let (_, keys) = view(state, d, &ctx).unwrap();
+            style_of(&keys, action)
+        };
+        assert_eq!(styled(&d, "save").as_deref(), Some("success"));
+        assert_eq!(styled(&d, "cancel").as_deref(), Some("danger"));
+        assert_eq!(styled(&d, "edit"), None);
+        assert_eq!(styled(&d, "back"), None);
+        d.step = Step::Time;
+        assert_eq!(styled(&d, "save_now").as_deref(), Some("success"));
+        assert_eq!(styled(&d, "time:now"), None);
+        d.step = Step::Cancel;
+        assert_eq!(styled(&d, "discard").as_deref(), Some("danger"));
+        assert_eq!(styled(&d, "continue").as_deref(), Some("primary"));
+        d.step = Step::Undo;
+        d.undo_id = Some("x".into());
+        assert_eq!(styled(&d, "undo_yes").as_deref(), Some("danger"));
+    }
+
+    #[test]
+    fn tx_and_goal_buttons_carry_styles() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        let styled = |d: &Draft, action: &str| {
+            let (_, keys) = view(state, d, &ctx).unwrap();
+            style_of(&keys, action)
+        };
+        d.step = Step::TxView;
+        d.tx = Some("missing".into());
+        assert_eq!(styled(&d, "txedit").as_deref(), Some("primary"));
+        assert_eq!(styled(&d, "txdel").as_deref(), Some("danger"));
+        d.step = Step::TxDelete;
+        assert_eq!(styled(&d, "txdel_yes").as_deref(), Some("danger"));
+        let id = state
+            .db
+            .with_conn(|c| {
+                let g = repos::goal_upsert(
+                    c,
+                    &state.db,
+                    &bot_actor(state, &ctx),
+                    json!({"name":"Trip","targetMinor":100000}),
+                )?;
+                Ok(g["id"].as_str().unwrap().to_string())
+            })
+            .unwrap();
+        d.step = Step::Goal;
+        d.goal = Some(id);
+        assert_eq!(styled(&d, "gop:add").as_deref(), Some("success"));
+        for plain in ["gop:sub", "gop:archive", "gop:target", "gop:rename"] {
+            assert_eq!(styled(&d, plain), None, "{plain}");
+        }
     }
 
     #[test]
