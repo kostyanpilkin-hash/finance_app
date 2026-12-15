@@ -323,6 +323,19 @@ pub(super) fn full_date(iso: &str) -> String {
 }
 
 /// Local "dd.mm.yyyy hh:mm" for an RFC 3339 timestamp.
+/// `<tg-time>` entity (shown in the reader's own time zone); `fallback` is what
+/// old clients show. A malformed timestamp degrades to the plain fallback.
+pub(super) fn tg_time(rfc3339: &str, fallback: &str) -> String {
+    match chrono::DateTime::parse_from_rfc3339(rfc3339) {
+        Ok(t) => format!(
+            "<tg-time unix=\"{}\" format=\"dt\">{}</tg-time>",
+            t.timestamp(),
+            escape(fallback)
+        ),
+        Err(_) => escape(fallback),
+    }
+}
+
 pub(super) fn local_stamp(rfc3339: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(rfc3339)
         .map(|t| {
@@ -483,6 +496,16 @@ pub(super) fn relative_date(action: &str, today: NaiveDate) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tg_time_formats_and_falls_back() {
+        let s = tg_time("2026-11-04T15:30:00+00:00", "04.11.2026 18:30");
+        assert_eq!(
+            s,
+            "<tg-time unix=\"1793806200\" format=\"dt\">04.11.2026 18:30</tg-time>"
+        );
+        assert_eq!(tg_time(" garbage ", "a<b"), "a&lt;b");
+    }
 
     #[test]
     fn more_categories_plurals() {

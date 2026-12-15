@@ -630,7 +630,11 @@ fn entry_lines(state: &AppState, d: &Draft, lang: &str) -> Result<String, String
         lines.push(format!("{}: {}", tr(lang, "time"), d.time));
     }
     if !d.comment.is_empty() {
-        lines.push(format!("{}: {}", tr(lang, "comment"), escape(&d.comment)));
+        lines.push(format!(
+            "{}: <blockquote>{}</blockquote>",
+            tr(lang, "comment"),
+            escape(&d.comment)
+        ));
     }
     if d.photo.is_some() || d.has_receipt {
         lines.push(format!("{}: {}", tr(lang, "photo"), tr(lang, "attached")));
@@ -748,14 +752,14 @@ fn tx_details(state: &AppState, id: &str, lang: &str) -> Result<Option<String>, 
         s.push_str(&format!(
             "\n{}: {}",
             tr(lang, "created"),
-            local_stamp(created)
+            tg_time(created, &local_stamp(created))
         ));
     }
     if !updated.is_empty() && updated.get(..19) != created.get(..19) {
         s.push_str(&format!(
             "\n{}: {}",
             tr(lang, "changed"),
-            local_stamp(updated)
+            tg_time(updated, &local_stamp(updated))
         ));
     }
     Ok(Some(s))
@@ -2784,6 +2788,17 @@ mod tests {
             .unwrap_or_else(|| panic!("no button {action}"))["style"]
             .as_str()
             .map(str::to_string)
+    }
+
+    #[test]
+    fn comment_is_a_quote_and_stays_escaped() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        d.comment = "milk <b> & bread".into();
+        let (text, _) = view(state, &d, &ctx).unwrap();
+        assert!(text.contains("<blockquote>milk &lt;b&gt; &amp; bread</blockquote>"));
+        assert!(text.contains("Note: <blockquote>"));
     }
 
     #[test]
