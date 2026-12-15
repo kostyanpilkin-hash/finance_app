@@ -10,6 +10,35 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.5.1",
+    items: {
+      ru: [
+        "Бот: кнопки теперь внутри самого сообщения, а не клавиатурой под ним",
+        "Вид бота выбирается в его настройках («⚙ Настройки» или /settings): новый или прежний — у каждого пользователя свой",
+        "Кнопки раскрашены по роли: «Расход» и «Удалить» красные, «Доход» и «Сохранить» зелёные",
+        "Листание списков больше не прыгает: крайние стрелки остаются на месте и сереют",
+        "В сводке видны пять крупнейших категорий, остальные свёрнуты под «Ещё N категорий» — раньше не показывались вовсе",
+        "Комментарий операции оформлен цитатой, метки «Создано» и «Изменено» — в вашем часовом поясе",
+      ],
+      be: [
+        "Бот: кнопкі цяпер унутры самога паведамлення, а не клавіятурай пад ім",
+        "Выгляд бота выбіраецца ў яго наладах («⚙ Налады» або /settings): новы або ранейшы — у кожнага карыстальніка свой",
+        "Кнопкі афарбаваны па ролі: «Выдатак» і «Выдаліць» чырвоныя, «Даход» і «Захаваць» зялёныя",
+        "Гартанне спісаў больш не скача: крайнія стрэлкі застаюцца на месцы і шэрыя",
+        "У зводцы відаць пяць найбуйнейшых катэгорый, астатнія згорнуты пад «Яшчэ N катэгорый» — раней не паказваліся наогул",
+        "Каментар аперацыі аформлены цытатай, меткі «Створана» і «Зменена» — у вашым часавым поясе",
+      ],
+      en: [
+        "Bot: buttons now live inside the message itself instead of a keyboard below it",
+        "Pick the bot's look in its settings (⚙ Settings or /settings): new or classic — per user",
+        "Buttons are coloured by role: Expense and Delete are red, Income and Save are green",
+        "List paging no longer jumps around: edge arrows stay put and turn grey",
+        "The summary shows the top five categories, the rest collapse under “N more categories” — they used to vanish entirely",
+        "Entry notes are formatted as quotes, Created/Modified timestamps show in your timezone",
+      ],
+    },
+  },
+  {
     version: "0.5.0",
     items: {
       ru: [
