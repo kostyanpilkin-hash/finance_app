@@ -133,6 +133,8 @@ struct Draft {
     tx: Option<String>,
     pending: String,
     keyboard: u32,
+    /// Text of the card on screen, kept to take its buttons off when retired.
+    card: String,
 }
 
 fn now_hm() -> String {
@@ -177,6 +179,7 @@ impl Default for Draft {
             tx: None,
             pending: String::new(),
             keyboard: 0,
+            card: String::new(),
         }
     }
 }
@@ -188,6 +191,7 @@ impl Draft {
             message_id: self.message_id,
             revision: self.revision,
             keyboard: self.keyboard,
+            card: self.card.clone(),
             ask_owner: self.ask_owner,
             ..Draft::default()
         }
@@ -1219,18 +1223,13 @@ async fn render(
     store(state, chat, d)?;
     if d.message_id != 0 {
         if fresh {
-            let _ = ctx
-                .tg
-                .call::<Value>(
-                    "editMessageReplyMarkup",
-                    &json!({"chat_id":chat,"message_id":d.message_id,"reply_markup":{"inline_keyboard":[]}}),
-                )
-                .await;
+            ctx.tg.card_retire(chat, d.message_id, &d.card).await;
         } else {
-            let result = ctx.tg.call::<Value>("editMessageText", &json!({"chat_id":chat,"message_id":d.message_id,"text":text,"parse_mode":"HTML","reply_markup":keyboard})).await;
-            match result {
-                Ok(_) => return Ok(()),
-                Err(e) if e.contains("message is not modified") => return Ok(()),
+            match ctx.tg.card_edit(chat, d.message_id, &text, &keyboard).await {
+                Ok(()) => {
+                    d.card = text;
+                    return store(state, chat, d);
+                }
                 Err(e)
                     if e.contains("message to edit not found")
                         || e.contains("message can't be edited") => {}
@@ -1238,15 +1237,8 @@ async fn render(
             }
         }
     }
-    let message = ctx
-        .tg
-        .call::<Value>(
-            "sendMessage",
-            &json!({"chat_id":chat,"text":text,"parse_mode":"HTML","reply_markup":keyboard}),
-        )
-        .await?
-        .ok_or("missing message")?;
-    d.message_id = message["message_id"].as_i64().ok_or("missing message id")?;
+    d.message_id = ctx.tg.card_send(chat, &text, &keyboard).await?;
+    d.card = text;
     store(state, chat, d)
 }
 
@@ -1257,7 +1249,10 @@ fn reply_keyboard(lang: &str) -> Value {
                 {"text": tr(lang, "expense"), "style": "danger"},
                 {"text": tr(lang, "income"), "style": "success"},
             ],
-            [{"text": tr(lang, "balance")}, {"text": tr(lang, "menu")}],
+            [
+                {"text": tr(lang, "balance"), "style": "primary"},
+                {"text": tr(lang, "menu"), "style": "primary"},
+            ],
         ],
         "resize_keyboard": true,
         "is_persistent": true,
@@ -2829,16 +2824,16 @@ mod tests {
         assert_eq!(style_of(&keys, "kind:expense").as_deref(), Some("danger"));
         assert_eq!(style_of(&keys, "kind:income").as_deref(), Some("success"));
         assert_eq!(style_of(&keys, "kind:transfer").as_deref(), Some("primary"));
-        for plain in [
+        for nav in [
             "balance", "summary", "history", "goals", "rates", "undo", "help", "settings",
         ] {
-            assert_eq!(style_of(&keys, plain), None, "{plain}");
+            assert_eq!(style_of(&keys, nav).as_deref(), Some("primary"), "{nav}");
         }
         let reply = reply_keyboard("en");
         let row = &reply["keyboard"][0];
         assert_eq!(row[0]["style"], "danger");
         assert_eq!(row[1]["style"], "success");
-        assert!(reply["keyboard"][1][0].get("style").is_none());
+        assert_eq!(reply["keyboard"][1][0]["style"], "primary");
     }
 
     #[test]
@@ -2852,11 +2847,11 @@ mod tests {
         };
         assert_eq!(styled(&d, "save").as_deref(), Some("success"));
         assert_eq!(styled(&d, "cancel").as_deref(), Some("danger"));
-        assert_eq!(styled(&d, "edit"), None);
-        assert_eq!(styled(&d, "back"), None);
+        assert_eq!(styled(&d, "edit").as_deref(), Some("primary"));
+        assert_eq!(styled(&d, "back").as_deref(), Some("primary"));
         d.step = Step::Time;
         assert_eq!(styled(&d, "save_now").as_deref(), Some("success"));
-        assert_eq!(styled(&d, "time:now"), None);
+        assert_eq!(styled(&d, "time:now").as_deref(), Some("primary"));
         d.step = Step::Cancel;
         assert_eq!(styled(&d, "discard").as_deref(), Some("danger"));
         assert_eq!(styled(&d, "continue").as_deref(), Some("primary"));
@@ -2895,8 +2890,13 @@ mod tests {
         d.step = Step::Goal;
         d.goal = Some(id);
         assert_eq!(styled(&d, "gop:add").as_deref(), Some("success"));
-        for plain in ["gop:sub", "gop:archive", "gop:target", "gop:rename"] {
-            assert_eq!(styled(&d, plain), None, "{plain}");
+        for (action, style) in [
+            ("gop:sub", "danger"),
+            ("gop:archive", "danger"),
+            ("gop:target", "primary"),
+            ("gop:rename", "primary"),
+        ] {
+            assert_eq!(styled(&d, action).as_deref(), Some(style), "{action}");
         }
     }
 

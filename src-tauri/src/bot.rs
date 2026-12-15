@@ -16,6 +16,7 @@ use crate::state::AppState;
 mod chart;
 pub mod notify;
 mod report;
+mod rich;
 mod text;
 mod wizard;
 
@@ -269,7 +270,7 @@ impl Btn {
 
     fn json(self) -> Value {
         let mut b = json!({"text": self.text});
-        if let Some(s) = self.style {
+        if let Some(s) = self.style.or_else(|| default_style(&self.action)) {
             b["style"] = json!(s);
         }
         // The server drops `disabled` when `callback_data` is also set.
@@ -280,6 +281,30 @@ impl Btn {
         }
         b
     }
+}
+
+/// Colour by role for buttons without an explicit one: money out and
+/// destructive actions red, money in and confirmations green, navigation and
+/// other actions in the accent colour. Choice lists (accounts, categories,
+/// currencies, entries, goals) stay plain.
+fn default_style(action: &str) -> Option<&'static str> {
+    let a = action
+        .split_once(':')
+        .filter(|(rev, _)| rev.parse::<u64>().is_ok())
+        .map_or(action, |(_, a)| a);
+    if ["pick:", "cur:", "tx:", "goal:"]
+        .iter()
+        .any(|p| a.starts_with(p))
+    {
+        return None;
+    }
+    Some(match a {
+        "save" | "save_now" | "gop:add" | "ask_owner:on" | "kind:income" => "success",
+        "cancel" | "discard" | "txdel" | "txdel_yes" | "undo_yes" | "gop:sub" | "gop:archive"
+        | "ask_owner:off" | "kind:expense" => "danger",
+        _ if a.starts_with("rem:p:") => "success",
+        _ => "primary",
+    })
 }
 
 fn kb(rows: Vec<Vec<Btn>>) -> Value {
@@ -584,6 +609,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_styles_by_role() {
+        assert_eq!(default_style("7:save"), Some("success"));
+        assert_eq!(default_style("7:kind:expense"), Some("danger"));
+        assert_eq!(default_style("7:sum:week"), Some("primary"));
+        assert_eq!(default_style("7:page:2"), Some("primary"));
+        for list in ["7:pick:abc", "7:cur:USD", "7:tx:abc", "7:goal:abc"] {
+            assert_eq!(default_style(list), None, "{list}");
+        }
+        assert_eq!(default_style("rem:p:id:2026-01-01"), Some("success"));
+        assert_eq!(default_style("rem:l:id:2026-01-01"), Some("primary"));
+        let plain = kb(vec![vec![Btn::new("x".into(), "7:pick:a".into())]]);
+        assert!(plain["inline_keyboard"][0][0].get("style").is_none());
+    }
+
+    #[test]
     fn kb_serializes_style_and_disabled() {
         let v = kb(vec![vec![
             Btn::new("a".into(), "act:1".into()).danger(),
@@ -594,9 +634,9 @@ mod tests {
         assert_eq!(row[0]["callback_data"], "act:1");
         assert!(row[1]["disabled"].is_object());
         assert!(row[1].get("callback_data").is_none());
-        let plain = kb(vec![vec![Btn::new("c".into(), "act:3".into())]]);
+        let plain = kb(vec![vec![Btn::new("c".into(), "7:pick:3".into())]]);
         let b = &plain["inline_keyboard"][0][0];
         assert!(b.get("style").is_none() && b.get("disabled").is_none());
-        assert_eq!(b["callback_data"], "act:3");
+        assert_eq!(b["callback_data"], "7:pick:3");
     }
 }
