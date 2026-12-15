@@ -135,6 +135,9 @@ struct Draft {
     keyboard: u32,
     /// Text of the card on screen, kept to take its buttons off when retired.
     card: String,
+    /// Look this user chose (buttons inside the message) and the look the card on screen was sent in.
+    rich: bool,
+    card_rich: bool,
 }
 
 fn now_hm() -> String {
@@ -180,6 +183,8 @@ impl Default for Draft {
             pending: String::new(),
             keyboard: 0,
             card: String::new(),
+            rich: true,
+            card_rich: true,
         }
     }
 }
@@ -192,6 +197,8 @@ impl Draft {
             revision: self.revision,
             keyboard: self.keyboard,
             card: self.card.clone(),
+            rich: self.rich,
+            card_rich: self.card_rich,
             ask_owner: self.ask_owner,
             ..Draft::default()
         }
@@ -867,15 +874,22 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
         Settings => {
             let on = d.ask_owner;
             text.push_str(&format!(
-                "<b>{}</b>\n\n{}\n\n{}: <b>{}</b>",
+                "<b>{}</b>\n\n{}\n\n{}: <b>{}</b>\n\n{}\n\n{}: <b>{}</b>",
                 tr(l, "settings"),
                 tr(l, "ask_owner_hint"),
                 tr(l, "ask_owner"),
                 tr(l, if on { "yes" } else { "no" }),
+                tr(l, "view_hint"),
+                tr(l, "view_style"),
+                tr(l, if d.rich { "view_new" } else { "view_old" }),
             ));
             keys.push(vec![b(
                 if on { "ask_off" } else { "ask_on" },
                 if on { "ask_owner:off" } else { "ask_owner:on" },
+            )]);
+            keys.push(vec![b(
+                if d.rich { "view_to_old" } else { "view_to_new" },
+                if d.rich { "view:classic" } else { "view:rich" },
             )]);
         }
         Undo => {
@@ -1221,11 +1235,19 @@ async fn render(
     d.revision = d.revision.checked_add(1).ok_or("revision overflow")?;
     let (text, keyboard) = view(state, d, ctx)?;
     store(state, chat, d)?;
+    // A changed look never edits a card sent in the other one: a new card goes to the bottom.
+    let fresh = fresh || (d.message_id != 0 && d.card_rich != d.rich);
     if d.message_id != 0 {
         if fresh {
-            ctx.tg.card_retire(chat, d.message_id, &d.card).await;
+            ctx.tg
+                .card_retire(chat, d.message_id, &d.card, d.card_rich)
+                .await;
         } else {
-            match ctx.tg.card_edit(chat, d.message_id, &text, &keyboard).await {
+            match ctx
+                .tg
+                .card_edit(chat, d.message_id, &text, &keyboard, d.rich)
+                .await
+            {
                 Ok(()) => {
                     d.card = text;
                     return store(state, chat, d);
@@ -1237,8 +1259,9 @@ async fn render(
             }
         }
     }
-    d.message_id = ctx.tg.card_send(chat, &text, &keyboard).await?;
+    d.message_id = ctx.tg.card_send(chat, &text, &keyboard, d.rich).await?;
     d.card = text;
+    d.card_rich = d.rich;
     store(state, chat, d)
 }
 
@@ -1412,7 +1435,7 @@ fn accepts(d: &Draft, action: &str) -> bool {
                         | "help"
                 ) || matches!(action, "kind:expense" | "kind:income" | "kind:transfer")
             }
-            Settings => action.starts_with("ask_owner:"),
+            Settings => action.starts_with("ask_owner:") || action.starts_with("view:"),
             Account | ToAccount | Category | Spender => {
                 action.starts_with("pick:") || action.starts_with("page:")
             }
@@ -1619,6 +1642,7 @@ pub(super) async fn callback(state: &AppState, ctx: &Ctx, cb: &TgCallback) -> Re
     let chat = message.chat.id;
     let mut d = load(state, chat)?;
     d.ask_owner = ctx.ask_owner;
+    d.rich = ctx.rich;
     let parsed = cb
         .data
         .as_deref()
@@ -1717,6 +1741,22 @@ async fn action_apply(
                 })
                 .map_err(|e| format!("setting write failed: {e}"))?;
             d.ask_owner = on;
+            d.notice = tr(&ctx.lang, "setting_saved");
+        }
+        _ if action.starts_with("view:") => {
+            let user = ctx.db_user.clone().ok_or("unlinked chat")?;
+            let rich = action.ends_with(":rich");
+            state
+                .db
+                .write(|tx| {
+                    repos::setting_set(
+                        tx,
+                        &format!("bot_view_{user}"),
+                        if rich { "rich" } else { "classic" },
+                    )
+                })
+                .map_err(|e| format!("setting write failed: {e}"))?;
+            d.rich = rich;
             d.notice = tr(&ctx.lang, "setting_saved");
         }
         _ if action.starts_with("kind:") => {
@@ -1998,10 +2038,12 @@ pub(super) async fn message(state: &AppState, tg: &Tg, m: &TgMessage) -> Result<
         tg: tg.clone(),
         lang: user_lang(state, user.as_ref()),
         ask_owner: ask_owner(state, user.as_ref()),
+        rich: rich_view(state, user.as_ref()),
         db_user: user,
     };
     let mut d = load(state, chat)?;
     d.ask_owner = ctx.ask_owner;
+    d.rich = ctx.rich;
     let text = m.text.as_deref().unwrap_or("");
     d.notice.clear();
     if text.trim().starts_with("/start") || d.keyboard < KEYBOARD_VERSION {
@@ -2339,6 +2381,7 @@ mod tests {
             db_user: Some(user),
             lang: "en".into(),
             ask_owner: true,
+            rich: true,
         };
         let d = Draft {
             step: Step::Review,
@@ -3089,6 +3132,29 @@ mod tests {
         assert_eq!(d.step, Step::ToAmount);
         assert!(apply_text(&mut d, "en", "100"));
         assert_eq!(d.step, Step::Date);
+    }
+
+    #[test]
+    fn view_setting_is_per_user() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        let user = ctx.db_user.clone().unwrap();
+        assert!(rich_view(state, Some(&user)) && rich_view(state, None));
+        d.step = Step::Settings;
+        assert!(accepts(&d, "view:classic") && accepts(&d, "view:rich"));
+        let (text, keys) = view(state, &d, &ctx).unwrap();
+        assert!(text.contains("Bot look: <b>new</b>"));
+        assert!(keys.to_string().contains("view:classic"));
+        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "view:classic"))
+            .unwrap();
+        assert!(!d.rich && !rich_view(state, Some(&user)));
+        assert!(rich_view(state, Some(&"another-user".to_string())));
+        let (text, keys) = view(state, &d, &ctx).unwrap();
+        assert!(text.contains("Bot look: <b>classic</b>"));
+        assert!(keys.to_string().contains("view:rich"));
+        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "view:rich")).unwrap();
+        assert!(d.rich && rich_view(state, Some(&user)));
     }
 
     #[test]

@@ -321,6 +321,8 @@ struct Ctx {
     lang: String,
     /// Whether the wizard asks this user whose entry it is (per-user setting).
     ask_owner: bool,
+    /// Cards with buttons inside the message (per-user setting; off = buttons below).
+    rich: bool,
 }
 
 fn linked_user(state: &AppState, chat: i64) -> Option<String> {
@@ -350,6 +352,21 @@ fn ask_owner(state: &AppState, user_id: Option<&String>) -> bool {
         })
         .map(|v| v != "0")
         .unwrap_or(true)
+}
+
+/// Per-user look of the bot: buttons inside the message (default) or the classic
+/// keyboard below it. Stored on the host in `settings` as `bot_view_<user_id>`
+/// ("rich"/"classic").
+fn rich_view(state: &AppState, user_id: Option<&String>) -> bool {
+    user_id
+        .and_then(|u| {
+            state
+                .db
+                .with_read_conn(|c| repos::setting_get(c, &format!("bot_view_{u}")))
+                .ok()
+                .flatten()
+        })
+        .is_none_or(|v| v != "classic")
 }
 
 /// The bot speaks the app's language (shared by both users).
@@ -468,6 +485,7 @@ async fn handle_update(app_state: &AppState, tg: &Tg, u: &TgUpdate) -> Result<()
             tg: tg.clone(),
             lang: user_lang(app_state, user.as_ref()),
             ask_owner: ask_owner(app_state, user.as_ref()),
+            rich: rich_view(app_state, user.as_ref()),
             db_user: user,
         };
         wizard::callback(app_state, &ctx, cb).await

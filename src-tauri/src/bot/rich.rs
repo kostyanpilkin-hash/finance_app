@@ -81,8 +81,9 @@ impl Tg {
         chat: i64,
         text: &str,
         keyboard: &Value,
+        rich: bool,
     ) -> Result<i64, String> {
-        if !UNSUPPORTED.load(Ordering::Relaxed) {
+        if rich && !UNSUPPORTED.load(Ordering::Relaxed) {
             let rich = json!({"chat_id": chat, "rich_message": body(text, keyboard)});
             match self.call::<Value>("sendRichMessage", &rich).await {
                 Ok(Some(m)) => {
@@ -115,9 +116,10 @@ impl Tg {
         message_id: i64,
         text: &str,
         keyboard: &Value,
+        rich: bool,
     ) -> Result<(), String> {
         let unchanged = |e: &str| e.contains("message is not modified");
-        if !UNSUPPORTED.load(Ordering::Relaxed) {
+        if rich && !UNSUPPORTED.load(Ordering::Relaxed) {
             let rich = json!({"chat_id": chat, "message_id": message_id, "rich_message": body(text, keyboard)});
             match self.call::<Value>("editMessageText", &rich).await {
                 Ok(_) => return Ok(()),
@@ -135,8 +137,8 @@ impl Tg {
 
     /// Takes the buttons off an old card: rich buttons are content, so the text is
     /// re-sent without them; a classic keyboard is simply cleared.
-    pub(super) async fn card_retire(&self, chat: i64, message_id: i64, text: &str) {
-        if !text.is_empty() && !UNSUPPORTED.load(Ordering::Relaxed) {
+    pub(super) async fn card_retire(&self, chat: i64, message_id: i64, text: &str, rich: bool) {
+        if rich && !text.is_empty() && !UNSUPPORTED.load(Ordering::Relaxed) {
             let rich = json!({"chat_id": chat, "message_id": message_id, "rich_message": body(text, &json!({}))});
             match self.call::<Value>("editMessageText", &rich).await {
                 Ok(_) => return,
