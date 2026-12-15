@@ -833,7 +833,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
             entry_lines(state, d, l)?
         )),
         Summary => {
-            text.push_str(&format!("<b>{}</b>\n", tr(l, "summary")));
+            text.push_str(&format!("<b>{}</b>\n\n", tr(l, "summary")));
             if d.period.is_empty() {
                 text.push_str(&tr(l, "summary_pick"));
             } else {
@@ -853,7 +853,7 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
         )),
         Rates => {
             text.push_str(&format!(
-                "<b>{}</b>\n{}",
+                "<b>{}</b>\n\n{}",
                 tr(l, "rates_title"),
                 report::rates_text(state, l)?
             ));
@@ -2788,6 +2788,24 @@ mod tests {
             .unwrap_or_else(|| panic!("no button {action}"))["style"]
             .as_str()
             .map(str::to_string)
+    }
+
+    #[test]
+    fn info_screens_have_one_blank_line_after_heading() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        for (step, heading) in [
+            (Step::Summary, "📊 Summary"),
+            (Step::Rates, "💱 NBRB rates"),
+        ] {
+            d.step = step;
+            let (text, _) = view(state, &d, &ctx).unwrap();
+            assert!(
+                text.contains(&format!("<b>{heading}</b>\n\n")) && !text.contains("</b>\n\n\n"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
