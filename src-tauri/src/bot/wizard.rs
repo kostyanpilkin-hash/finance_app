@@ -7,7 +7,7 @@ use super::*;
 use serde::Serialize;
 
 /// Bump to resend the persistent reply keyboard to every chat.
-const KEYBOARD_VERSION: u32 = 1;
+const KEYBOARD_VERSION: u32 = 2;
 const PAGE: usize = 10;
 /// Currencies offered at the currency step (the account currency always comes first).
 const ENTRY_CURRENCIES: [&str; 4] = ["BYN", "USD", "EUR", "RUB"];
@@ -809,8 +809,14 @@ fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), Strin
             };
             text.push_str(&format!("{greeting}\n\n{}", report::dashboard(state, l)?));
             keys.extend([
-                vec![b("expense", "kind:expense"), b("income", "kind:income")],
-                vec![b("transfer", "kind:transfer"), b("balance", "balance")],
+                vec![
+                    b("expense", "kind:expense").danger(),
+                    b("income", "kind:income").success(),
+                ],
+                vec![
+                    b("transfer", "kind:transfer").primary(),
+                    b("balance", "balance"),
+                ],
                 vec![b("summary", "summary"), b("history", "history")],
                 vec![b("goals", "goals"), b("rates", "rates")],
                 vec![b("undo", "undo"), b("help", "help")],
@@ -1234,7 +1240,10 @@ async fn render(
 fn reply_keyboard(lang: &str) -> Value {
     json!({
         "keyboard": [
-            [{"text": tr(lang, "expense")}, {"text": tr(lang, "income")}],
+            [
+                {"text": tr(lang, "expense"), "style": "danger"},
+                {"text": tr(lang, "income"), "style": "success"},
+            ],
             [{"text": tr(lang, "balance")}, {"text": tr(lang, "menu")}],
         ],
         "resize_keyboard": true,
@@ -2750,6 +2759,44 @@ mod tests {
         d.step = Step::ToAccount;
         assert!(choices(state, &d).unwrap().is_empty());
         assert!(parse_minor("9223372036854775807").is_none());
+    }
+
+    fn style_of(keys: &Value, action: &str) -> Option<String> {
+        keys["inline_keyboard"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r.as_array().unwrap())
+            .find(|b| {
+                b["callback_data"]
+                    .as_str()
+                    .is_some_and(|c| c.ends_with(&format!(":{action}")))
+            })
+            .unwrap_or_else(|| panic!("no button {action}"))["style"]
+            .as_str()
+            .map(str::to_string)
+    }
+
+    #[test]
+    fn menu_buttons_carry_styles() {
+        let f = Fixture::new();
+        let state = f.state();
+        let (ctx, mut d) = setup(&f);
+        d.step = Step::Menu;
+        let (_, keys) = view(state, &d, &ctx).unwrap();
+        assert_eq!(style_of(&keys, "kind:expense").as_deref(), Some("danger"));
+        assert_eq!(style_of(&keys, "kind:income").as_deref(), Some("success"));
+        assert_eq!(style_of(&keys, "kind:transfer").as_deref(), Some("primary"));
+        for plain in [
+            "balance", "summary", "history", "goals", "rates", "undo", "help", "settings",
+        ] {
+            assert_eq!(style_of(&keys, plain), None, "{plain}");
+        }
+        let reply = reply_keyboard("en");
+        let row = &reply["keyboard"][0];
+        assert_eq!(row[0]["style"], "danger");
+        assert_eq!(row[1]["style"], "success");
+        assert!(reply["keyboard"][1][0].get("style").is_none());
     }
 
     #[test]
