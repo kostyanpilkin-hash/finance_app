@@ -249,7 +249,11 @@ pub(super) fn rates_text(state: &AppState, lang: &str) -> Result<String, String>
         if bsb.is_empty() {
             String::new()
         } else {
-            format!("\n\n{}\n{}", tr(lang, "rates_bsb"), bsb.join("\n"))
+            format!(
+                "\n\n<blockquote expandable>{}\n{}</blockquote>",
+                tr(lang, "rates_bsb"),
+                bsb.join("\n")
+            )
         }
     ))
 }
@@ -299,6 +303,39 @@ fn bsb_lines(state: &AppState) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Top-5 categories in view; the rest collapsed under an expandable quote whose
+/// first line says how many are hidden.
+fn category_lines(lang: &str, slices: &[Slice], expense: i64, cur: &str) -> String {
+    const VISIBLE: usize = 5;
+    let line = |x: &Slice| {
+        format!(
+            "{} {} — {} · {} %\n{}",
+            category_emoji(&x.icon),
+            escape(&x.name),
+            money(x.amount, cur),
+            percent(x.amount, expense),
+            progress(x.amount, expense, 10)
+        )
+    };
+    let mut s = String::new();
+    for x in slices.iter().take(VISIBLE) {
+        s.push('\n');
+        s.push_str(&line(x));
+    }
+    if slices.len() > VISIBLE {
+        s.push_str(&format!(
+            "\n<blockquote expandable>{}",
+            more_categories(lang, (slices.len() - VISIBLE) as i64)
+        ));
+        for x in &slices[VISIBLE..] {
+            s.push('\n');
+            s.push_str(&line(x));
+        }
+        s.push_str("</blockquote>");
+    }
+    s
+}
+
 /// HTML summary for a period, with comparison to the previous period of equal length.
 pub(super) fn summary_text(
     state: &AppState,
@@ -344,16 +381,7 @@ pub(super) fn summary_text(
     }
     if !t.slices.is_empty() {
         s.push_str(&format!("\n\n<b>{}</b>", tr(lang, "top")));
-        for x in t.slices.iter().take(5) {
-            s.push_str(&format!(
-                "\n{} {} — {} · {} %\n{}",
-                category_emoji(&x.icon),
-                escape(&x.name),
-                money(x.amount, &cur),
-                percent(x.amount, t.expense),
-                progress(x.amount, t.expense, 10)
-            ));
-        }
+        s.push_str(&category_lines(lang, &t.slices, t.expense, &cur));
     }
     s.push_str(&missing_line(lang, &t.missing));
     Ok(s)
@@ -413,6 +441,29 @@ pub(super) fn chart(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slice(n: i64) -> Slice {
+        Slice {
+            name: format!("Cat <{n}>"),
+            icon: String::new(),
+            amount: 100 - n,
+        }
+    }
+
+    #[test]
+    fn categories_collapse_after_five() {
+        let few: Vec<Slice> = (0..5).map(slice).collect();
+        let s = category_lines("ru", &few, 1000, "BYN");
+        assert!(!s.contains("blockquote") && s.contains("Cat &lt;4&gt;"));
+        let many: Vec<Slice> = (0..7).map(slice).collect();
+        let s = category_lines("ru", &many, 1000, "BYN");
+        let (shown, hidden) = s.split_once("<blockquote expandable>").unwrap();
+        assert!(shown.contains("Cat &lt;4&gt;") && !shown.contains("Cat &lt;5&gt;"));
+        assert!(hidden.starts_with("Ещё 2 категории\n"));
+        assert!(hidden.contains("Cat &lt;5&gt;") && hidden.contains("Cat &lt;6&gt;"));
+        assert!(hidden.ends_with("</blockquote>"));
+        assert!(category_lines("ru", &[], 0, "BYN").is_empty());
+    }
 
     #[test]
     fn periods() {

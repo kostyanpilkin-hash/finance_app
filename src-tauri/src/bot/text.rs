@@ -349,6 +349,27 @@ pub(super) fn progress(done: i64, total: i64, width: usize) -> String {
 }
 
 /// Integer percentage (rounded) of part/total.
+/// "Ещё N категорий": ru/be use one/few/many forms, en uses one/many.
+pub(super) fn more_categories(lang: &str, n: i64) -> String {
+    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
+    let one = n % 10 == 1 && n % 100 != 11;
+    let pick = |forms: [&'static str; 3]| -> &'static str {
+        match (one, few) {
+            (true, _) => forms[0],
+            (_, true) => forms[1],
+            _ => forms[2],
+        }
+    };
+    match lang {
+        "ru" => format!("Ещё {n} {}", pick(["категория", "категории", "категорий"])),
+        "be" => format!("Яшчэ {n} {}", pick(["катэгорыя", "катэгорыі", "катэгорый"])),
+        _ => format!(
+            "{n} more {}",
+            if n == 1 { "category" } else { "categories" }
+        ),
+    }
+}
+
 pub(super) fn percent(part: i64, total: i64) -> i64 {
     if total <= 0 {
         return 0;
@@ -462,6 +483,19 @@ pub(super) fn relative_date(action: &str, today: NaiveDate) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn more_categories_plurals() {
+        assert_eq!(more_categories("ru", 1), "Ещё 1 категория");
+        assert_eq!(more_categories("ru", 2), "Ещё 2 категории");
+        assert_eq!(more_categories("ru", 5), "Ещё 5 категорий");
+        assert_eq!(more_categories("ru", 11), "Ещё 11 категорий");
+        assert_eq!(more_categories("ru", 12), "Ещё 12 категорий");
+        assert_eq!(more_categories("ru", 21), "Ещё 21 категория");
+        assert_eq!(more_categories("be", 2), "Яшчэ 2 катэгорыі");
+        assert_eq!(more_categories("en", 1), "1 more category");
+        assert_eq!(more_categories("en", 7), "7 more categories");
+    }
 
     #[test]
     fn money_and_signs() {
