@@ -1625,6 +1625,29 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  !if "${INSTALLMODE}" == "currentUser"
+    nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
+  !else
+    nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
+  !endif
+  Pop $R0
+  ${If} $R0 = 0
+  ${AndIfNot} ${Silent}
+  ${AndIf} $PassiveMode <> 1
+    nsis_tauri_utils::StrReplace "$(appRunningOkKill)" "{{product_name}}" "${PRODUCTNAME}"
+    Pop $R2
+    MessageBox MB_OKCANCEL|MB_ICONQUESTION $R2 IDOK brand_app_kill_ok
+    Quit
+    brand_app_kill_ok:
+    !if "${INSTALLMODE}" == "currentUser"
+      nsis_tauri_utils::KillProcessCurrentUser "${MAINBINARYNAME}.exe"
+    !else
+      nsis_tauri_utils::KillProcess "${MAINBINARYNAME}.exe"
+    !endif
+    Pop $R0
+    Sleep 500
+  ${EndIf}
+
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   !insertmacro BRAND_STAGE stageFiles tip1
