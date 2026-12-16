@@ -474,16 +474,25 @@ FunctionEnd
   IntOp $R0 $8 + $R0
   System::Call 'gdi32::SelectObject(p r2, p $BrandFontS)'
   ${If} $BrandLang == "${CODE}"
-    System::Call 'gdi32::CreatePen(i 0, i 1, i 0xFFFFFF) p .R2'
-    System::Call 'gdi32::CreateSolidBrush(i 0xFFFFFF) p .R3'
-    System::Call 'gdi32::SelectObject(p r2, p R2) p .R4'
-    System::Call 'gdi32::SelectObject(p r2, p R3) p .R5'
-    IntOp $R6 $R0 - $8
-    System::Call 'gdi32::RoundRect(p r2, i r7, i r8, i r9, i R0, i R6, i R6)'
-    System::Call 'gdi32::SelectObject(p r2, p R4)'
-    System::Call 'gdi32::SelectObject(p r2, p R5)'
+    IntOp $R6 $9 - $7
+    IntOp $R7 $R0 - $8
+    IntOp $R4 $R6 * 4
+    IntOp $R5 $R7 * 4
+    System::Call 'gdi32::CreateCompatibleDC(p r1) p .R1'
+    System::Call 'gdi32::CreateCompatibleBitmap(p r1, i R4, i R5) p .R2'
+    System::Call 'gdi32::SelectObject(p R1, p R2) p .R3'
+    System::Call 'gdi32::StretchBlt(p R1, i 0, i 0, i R4, i R5, p r2, i r7, i r8, i R6, i R7, i 0xCC0020)'
+    System::Call 'gdi32::GetStockObject(i 8) p .s'
+    System::Call 'gdi32::SelectObject(p R1, p s)'
+    System::Call 'gdi32::GetStockObject(i 0) p .s'
+    System::Call 'gdi32::SelectObject(p R1, p s)'
+    System::Call 'gdi32::RoundRect(p R1, i 0, i 0, i R4, i R5, i R5, i R5)'
+    System::Call 'gdi32::SetStretchBltMode(p r2, i 4)'
+    System::Call 'gdi32::SetBrushOrgEx(p r2, i 0, i 0, p 0)'
+    System::Call 'gdi32::StretchBlt(p r2, i r7, i r8, i R6, i R7, p R1, i 0, i 0, i R4, i R5, i 0xCC0020)'
+    System::Call 'gdi32::SelectObject(p R1, p R3)'
     System::Call 'gdi32::DeleteObject(p R2)'
-    System::Call 'gdi32::DeleteObject(p R3)'
+    System::Call 'gdi32::DeleteDC(p R1)'
     System::Call 'gdi32::SetTextColor(p r2, i 0x577804)'
   ${Else}
     System::Call 'gdi32::SetTextColor(p r2, i 0xF6FFE8)'
