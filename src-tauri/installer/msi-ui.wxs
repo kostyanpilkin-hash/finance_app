@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom one-window WiX UI for the MSI: emerald gradient backgrounds + bitmap buttons.
+     Assets: installer/msi/*.bmp (scripts/generate-installer-images.py). Paths are resolved from
+     target/release/wix/<arch>, where candle.exe runs (bundler uses the build output dir as cwd). -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+      <WixVariable Id="WixUICostingPopupOptOut" Value="1" Overridable="yes" />
+    <UI Id="BrandUI">
+      <TextStyle Id="BrandDark" FaceName="Segoe UI" Size="9" Red="20" Green="40" Blue="32" />
+      <TextStyle Id="BrandWhite" FaceName="Segoe UI" Size="9" Red="255" Green="255" Blue="255" />
+      <TextStyle Id="BrandPale" FaceName="Segoe UI" Size="9" Red="232" Green="255" Blue="246" />
+      <TextStyle Id="BrandAction" FaceName="Segoe UI" Size="10" Red="255" Green="255" Blue="255" />
+
+      <!-- stock dialogs pulled in transitively (BrowseDlg etc.) reference these -->
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+
+      <Property Id="DefaultUIFont" Value="BrandDark" />
+      <Property Id="WixUI_Mode" Value="Minimal" />
+      <Property Id="DESKTOPSHORTCUT" Value="1" Secure="yes" />
+      <Property Id="AUTOSTART" Secure="yes" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="CancelDlg" />
+      <DialogRef Id="WaitForCostingDlg" />
+      <DialogRef Id="OutOfDiskDlg" />
+      <DialogRef Id="OutOfRbDiskDlg" />
+
+      <Binary Id="BrandBgWelcome" SourceFile="..\..\..\..\src-tauri\installer\msi\bg-welcome.bmp" />
+      <Binary Id="BrandBgProgress" SourceFile="..\..\..\..\src-tauri\installer\msi\bg-progress.bmp" />
+      <Binary Id="BrandBgFinish" SourceFile="..\..\..\..\src-tauri\installer\msi\bg-finish.bmp" />
+      <Binary Id="BrandBgFinishRm" SourceFile="..\..\..\..\src-tauri\installer\msi\bg-finish-removed.bmp" />
+      <Binary Id="BrandBgMaint" SourceFile="..\..\..\..\src-tauri\installer\msi\bg-maint.bmp" />
+      <Binary Id="BrandBtnInstall" SourceFile="..\..\..\..\src-tauri\installer\msi\btn-install.bmp" />
+      <Binary Id="BrandBtnDone" SourceFile="..\..\..\..\src-tauri\installer\msi\btn-done.bmp" />
+      <Binary Id="BrandBtnCancel" SourceFile="..\..\..\..\src-tauri\installer\msi\btn-cancel.bmp" />
+      <Binary Id="BrandBtnBrowse" SourceFile="..\..\..\..\src-tauri\installer\msi\btn-browse.bmp" />
+      <Binary Id="BrandBtnReinstall" SourceFile="..\..\..\..\src-tauri\installer\msi\btn-reinstall.bmp" />
+      <Binary Id="BrandBtnRemove" SourceFile="..\..\..\..\src-tauri\installer\msi\btn-remove.bmp" />
+
+
+      <!-- replacement for the pieces of WixUI_Common we actually need: UI strings for the stock
+           fallback dialogs and the up/new-folder icons used by BrowseDlg. WixUI_Common itself is NOT
+           referenced: in released WiX 3.x it carries stock InstallUISequence rows (WelcomeDlg,
+           ProgressDlg) that would appear after our dialogs. -->
+      <Binary Id="WixUI_Bmp_Banner" SourceFile="..\..\..\..\src-tauri\installer\wix-banner.bmp" />
+      <Binary Id="WixUI_Bmp_Dialog" SourceFile="..\..\..\..\src-tauri\installer\wix-dialog.bmp" />
+      <Binary Id="WixUI_Ico_Exclam" SourceFile="..\..\..\..\src-tauri\installer\msi\exclamic.ico" />
+      <Binary Id="WixUI_Ico_Info" SourceFile="..\..\..\..\src-tauri\installer\msi\info.ico" />
+      <Binary Id="WixUI_Bmp_Up" SourceFile="..\..\..\..\src-tauri\installer\msi\Up.ico" />
+      <Binary Id="WixUI_Bmp_New" SourceFile="..\..\..\..\src-tauri\installer\msi\New.ico" />
+
+            <UIText Id="bytes">!(loc.UITextbytes)</UIText>
+
+            <UIText Id="GB">!(loc.UITextGB)</UIText>
+
+            <UIText Id="KB">!(loc.UITextKB)</UIText>
+
+            <UIText Id="MB">!(loc.UITextMB)</UIText>
+
+            <UIText Id="MenuAbsent">!(loc.UITextMenuAbsent)</UIText>
+
+            <UIText Id="MenuAdvertise">!(loc.UITextMenuAdvertise)</UIText>
+
+            <UIText Id="MenuAllCD">!(loc.UITextMenuAllCD)</UIText>
+
+            <UIText Id="MenuAllLocal">!(loc.UITextMenuAllLocal)</UIText>
+
+            <UIText Id="MenuAllNetwork">!(loc.UITextMenuAllNetwork)</UIText>
+
+            <UIText Id="MenuCD">!(loc.UITextMenuCD)</UIText>
+
+            <UIText Id="MenuLocal">!(loc.UITextMenuLocal)</UIText>
+
+            <UIText Id="MenuNetwork">!(loc.UITextMenuNetwork)</UIText>
+
+            <UIText Id="NewFolder">!(loc.UITextNewFolder)</UIText>
+
+            <UIText Id="ScriptInProgress">!(loc.UITextScriptInProgress)</UIText>
+
+            <UIText Id="SelAbsentAbsent">!(loc.UITextSelAbsentAbsent)</UIText>
+
+            <UIText Id="SelAbsentAdvertise">!(loc.UITextSelAbsentAdvertise)</UIText>
+
+            <UIText Id="SelAbsentCD">!(loc.UITextSelAbsentCD)</UIText>
+
+            <UIText Id="SelAbsentLocal">!(loc.UITextSelAbsentLocal)</UIText>
+
+            <UIText Id="SelAbsentNetwork">!(loc.UITextSelAbsentNetwork)</UIText>
+
+            <UIText Id="SelAdvertiseAbsent">!(loc.UITextSelAdvertiseAbsent)</UIText>
+
+            <UIText Id="SelAdvertiseAdvertise">!(loc.UITextSelAdvertiseAdvertise)</UIText>
+
+            <UIText Id="SelAdvertiseCD">!(loc.UITextSelAdvertiseCD)</UIText>
+
+            <UIText Id="SelAdvertiseLocal">!(loc.UITextSelAdvertiseLocal)</UIText>
+
+            <UIText Id="SelAdvertiseNetwork">!(loc.UITextSelAdvertiseNetwork)</UIText>
+
+            <UIText Id="SelCDAbsent">!(loc.UITextSelCDAbsent)</UIText>
+
+            <UIText Id="SelCDAdvertise">!(loc.UITextSelCDAdvertise)</UIText>
+
+            <UIText Id="SelCDCD">!(loc.UITextSelCDCD)</UIText>
+
+            <UIText Id="SelCDLocal">!(loc.UITextSelCDLocal)</UIText>
+
+            <UIText Id="SelChildCostNeg">!(loc.UITextSelChildCostNeg)</UIText>
+
+            <UIText Id="SelChildCostPos">!(loc.UITextSelChildCostPos)</UIText>
+
+            <UIText Id="SelCostPending">!(loc.UITextSelCostPending)</UIText>
+
+            <UIText Id="SelLocalAbsent">!(loc.UITextSelLocalAbsent)</UIText>
+
+            <UIText Id="SelLocalAdvertise">!(loc.UITextSelLocalAdvertise)</UIText>
+
+            <UIText Id="SelLocalCD">!(loc.UITextSelLocalCD)</UIText>
+
+            <UIText Id="SelLocalLocal">!(loc.UITextSelLocalLocal)</UIText>
+
+            <UIText Id="SelLocalNetwork">!(loc.UITextSelLocalNetwork)</UIText>
+
+            <UIText Id="SelNetworkAbsent">!(loc.UITextSelNetworkAbsent)</UIText>
+
+            <UIText Id="SelNetworkAdvertise">!(loc.UITextSelNetworkAdvertise)</UIText>
+
+            <UIText Id="SelNetworkLocal">!(loc.UITextSelNetworkLocal)</UIText>
+
+            <UIText Id="SelNetworkNetwork">!(loc.UITextSelNetworkNetwork)</UIText>
+
+            <UIText Id="SelParentCostNegNeg">!(loc.UITextSelParentCostNegNeg)</UIText>
+
+            <UIText Id="SelParentCostNegPos">!(loc.UITextSelParentCostNegPos)</UIText>
+
+            <UIText Id="SelParentCostPosNeg">!(loc.UITextSelParentCostPosNeg)</UIText>
+
+            <UIText Id="SelParentCostPosPos">!(loc.UITextSelParentCostPosPos)</UIText>
+
+            <UIText Id="TimeRemaining">!(loc.UITextTimeRemaining)</UIText>
+
+            <UIText Id="VolumeCostAvailable">!(loc.UITextVolumeCostAvailable)</UIText>
+
+            <UIText Id="VolumeCostDifference">!(loc.UITextVolumeCostDifference)</UIText>
+
+            <UIText Id="VolumeCostRequired">!(loc.UITextVolumeCostRequired)</UIText>
+
+            <UIText Id="VolumeCostSize">!(loc.UITextVolumeCostSize)</UIText>
+
+            <UIText Id="VolumeCostVolume">!(loc.UITextVolumeCostVolume)</UIText>
+
+      <!-- first screen: path, two options, one big button.
+           MSI paints controls in tab order starting from Control_First: the background bitmap must
+           have TabSkip="no" (TabStop yes) and be the first control, then everything else paints on top. -->
+      <Dialog Id="BrandWelcomeDlg" Width="500" Height="360" Title="Установка Финансы" NoMinimize="yes">
+                <Control Id="zBg" Type="Bitmap" X="0" Y="0" Width="500" Height="360" TabSkip="no" Text="BrandBgWelcome" />
+<Control Id="PathLabel" Type="Text" X="60" Y="192" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\BrandWhite}Папка установки" />
+        <Control Id="FolderEdit" Type="PathEdit" X="60" Y="208" Width="300" Height="18" Property="WIXUI_INSTALLDIR" Indirect="yes" />
+        <Control Id="ChangeFolder" Type="PushButton" X="372" Y="205" Width="76" Height="24" Bitmap="yes" Text="BrandBtnBrowse">
+          <Publish Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
+        </Control>
+
+        <Control Id="ShortcutCheck" Type="CheckBox" X="110" Y="236" Width="14" Height="15" Property="DESKTOPSHORTCUT" CheckBoxValue="1" />
+        <Control Id="ShortcutLabel" Type="Text" X="136" Y="239" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\BrandWhite}Ярлык на рабочем столе" />
+        <Control Id="AutostartCheck" Type="CheckBox" X="110" Y="258" Width="14" Height="15" Property="AUTOSTART" CheckBoxValue="1" />
+        <Control Id="AutostartLabel" Type="Text" X="136" Y="261" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\BrandWhite}Запускать при старте Windows" />
+
+        <Control Id="Install" Type="PushButton" X="175" Y="290" Width="150" Height="36" Default="yes" Bitmap="yes" Text="BrandBtnInstall">
+          <Publish Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+          <Publish Event="SpawnWaitDialog" Value="WaitForCostingDlg" Order="2">!(wix.WixUICostingPopupOptOut) OR CostingComplete = 1</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="3"><![CDATA[OutOfDiskSpace <> 1]]></Publish>
+          <Publish Event="SpawnDialog" Value="OutOfRbDiskDlg" Order="4">OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 0 AND (PROMPTROLLBACKCOST="P" OR NOT PROMPTROLLBACKCOST)</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="5">OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 0 AND PROMPTROLLBACKCOST="D"</Publish>
+          <Publish Event="EnableRollback" Value="False" Order="6">OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 0 AND PROMPTROLLBACKCOST="D"</Publish>
+          <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Order="7">(OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 1) OR (OutOfDiskSpace = 1 AND PROMPTROLLBACKCOST="F")</Publish>
+        </Control>
+      </Dialog>
+
+      <!-- opened again when the product is already installed -->
+      <Dialog Id="BrandMaintDlg" Width="500" Height="360" Title="Установка Финансы" NoMinimize="yes">
+                <Control Id="zBg" Type="Bitmap" X="0" Y="0" Width="500" Height="360" TabSkip="no" Text="BrandBgMaint" />
+<Control Id="Reinstall" Type="PushButton" X="95" Y="272" Width="150" Height="36" Default="yes" Bitmap="yes" Text="BrandBtnReinstall">
+          <Publish Property="REINSTALL" Value="ALL" Order="1">1</Publish>
+          <Publish Property="REINSTALLMODE" Value="vomus" Order="2">1</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="3">1</Publish>
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="255" Y="272" Width="150" Height="36" Bitmap="yes" Text="BrandBtnRemove">
+          <Publish Property="REMOVE" Value="ALL" Order="1">1</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Dialog Id="BrandProgressDlg" Width="500" Height="360" Title="Установка Финансы" Modeless="yes" NoMinimize="yes">
+                <Control Id="zBg" Type="Bitmap" X="0" Y="0" Width="500" Height="360" TabSkip="no" Text="BrandBgProgress" />
+<Control Id="TitleInstall" Type="Text" X="50" Y="190" Width="400" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="{\BrandAction}Установка…">
+          <Condition Action="show">NOT (REMOVE~="ALL")</Condition>
+        </Control>
+        <Control Id="TitleRemove" Type="Text" X="50" Y="190" Width="400" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="{\BrandAction}Удаление…">
+          <Condition Action="show">REMOVE~="ALL"</Condition>
+        </Control>
+        <Control Id="ActionText" Type="Text" X="50" Y="220" Width="400" Height="16" Transparent="yes" NoPrefix="yes" Text="{\BrandPale}">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="ProgressBar" Type="ProgressBar" X="125" Y="246" Width="250" Height="10" ProgressBlocks="no" Text="Установка">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="195" Y="294" Width="110" Height="28" Cancel="yes" Bitmap="yes" Text="BrandBtnCancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Dialog Id="BrandExitDialog" Width="500" Height="360" Title="Установка Финансы" NoMinimize="yes">
+                <Control Id="zBg" Type="Bitmap" X="0" Y="0" Width="500" Height="360" TabSkip="no" Text="BrandBgFinish">
+          <Condition Action="hide">REMOVE~="ALL"</Condition>
+        </Control>
+        <Control Id="zBgRemoved" Type="Bitmap" X="0" Y="0" Width="500" Height="360" TabSkip="no" Text="BrandBgFinishRm" Hidden="yes">
+          <Condition Action="show">REMOVE~="ALL"</Condition>
+        </Control>
+<Control Id="LaunchCheck" Type="CheckBox" X="130" Y="252" Width="14" Height="15" Property="WIXUI_EXITDIALOGOPTIONALCHECKBOX" CheckBoxValue="1" Hidden="yes">
+          <Condition Action="show">NOT Installed</Condition>
+        </Control>
+        <Control Id="LaunchLabel" Type="Text" X="156" Y="255" Width="260" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" Text="{\BrandWhite}Запустить Финансы">
+          <Condition Action="show">NOT Installed</Condition>
+        </Control>
+        <Control Id="Finish" Type="PushButton" X="175" Y="282" Width="150" Height="36" Default="yes" Cancel="yes" Bitmap="yes" Text="BrandBtnDone">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+      </Dialog>
+
+        <!-- stock InstallDirDlg is pulled in transitively and never shown (see overrides above);
+             ICE17 still requires its buttons to have events -->
+        <Publish Dialog="InstallDirDlg" Control="Back" Event="EndDialog" Value="Return" Order="1">1</Publish>
+        <Publish Dialog="InstallDirDlg" Control="Next" Event="EndDialog" Value="Return" Order="1">1</Publish>
+        <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="1">1</Publish>
+
+      <InstallUISequence>
+        <!-- stock dialogs get pulled into the package transitively (disk-space dialog navigation)
+             and their fragments carry Overridable sequence rows. These non-overridable rows override
+             them with a never-true condition, so the stock wizard never appears. -->
+        <Show Dialog="WelcomeDlg" After="MigrateFeatureStates">0=1</Show>
+        <Show Dialog="InstallDirDlg" After="MigrateFeatureStates">0=1</Show>
+        <Show Dialog="ProgressDlg" Before="ExecuteAction">0=1</Show>
+        <Show Dialog="BrandWelcomeDlg" After="MigrateFeatureStates">NOT Installed</Show>
+        <Show Dialog="BrandMaintDlg" After="MigrateFeatureStates">Installed AND NOT RESUME AND NOT Preselected AND NOT PATCH</Show>
+        <Show Dialog="BrandProgressDlg" Before="ExecuteAction" />
+        <Show Dialog="BrandExitDialog" OnExit="success" />
+        <Show Dialog="FatalError" OnExit="error" />
+        <Show Dialog="UserExit" OnExit="cancel" />
+      </InstallUISequence>
+      <AdminUISequence>
+        <Show Dialog="BrandExitDialog" OnExit="success" />
+      </AdminUISequence>
+    </UI>
+
+  </Fragment>
+</Wix>

@@ -55,10 +55,13 @@
       "wix": {
         "language": "ru-RU",
         "bannerPath": "installer/wix-banner.bmp",
-        "dialogImagePath": "installer/wix-dialog.bmp"
+        "dialogImagePath": "installer/wix-dialog.bmp",
+        "template": "installer/main.wxs",
+        "fragmentPaths": ["installer/msi-ui.wxs"]
       },
       "nsis": {
-        "languages": ["Russian", "English"],
+        "languages": ["Russian", "English", "Belarusian"],
+        "customLanguageFiles": { "Belarusian": "installer/Belarusian.nsh" },
         "displayLanguageSelector": false,
         "installMode": "currentUser",
         "headerImage": "installer/nsis-header.bmp",

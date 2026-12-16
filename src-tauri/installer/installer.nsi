@@ -172,6 +172,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !ifndef LANG_RUSSIAN
   !define LANG_RUSSIAN 1049
 !endif
+!ifndef LANG_BELARUSIAN
+  !define LANG_BELARUSIAN 1059
+!endif
 !ifndef LANG_ENGLISH
   !define LANG_ENGLISH 1033
 !endif
@@ -203,6 +206,39 @@ Var BrandBtnPath
 Var BrandChecked
 Var BrandProgBar      ; native instfiles progress bar hwnd
 Var BrandPct          ; percent mirror label hwnd
+Var BrandStage
+Var BrandStageText
+Var BrandFontS
+Var BrandFontL
+Var BrandRgnDone
+Var BrandChromeDone
+Var BrandTxtA
+Var BrandTxtB
+Var BrandTxtC
+Var BrandTxtD
+Var BrandTxtE
+Var BrandTxtF
+Var BrandSrcBmp
+Var BrandLastSig
+Var BrandLink2
+Var BrandAutostart
+Var BrandActD
+Var BrandActF
+Var BrandMouseDown
+Var BrandBusy
+Var BrandTxtG
+Var BrandEFlags
+Var BrandLang
+Var BrandChips
+Var BrandActLang
+Var BrandNewLang
+Var BrandBoxD
+Var BrandBoxF
+Var BrandDX
+Var BrandDW
+Var BrandDFlags
+Var BrandAlpha
+Var BrandPctMax
 Var BrandAdvanced     ; auto-advance-to-finish latch
 
 !define BRAND_UI_ASSETS "${__FILEDIR__}\..\..\..\..\src-tauri\installer\ui"
@@ -218,6 +254,78 @@ Var BrandAdvanced     ; auto-advance-to-finish latch
 !include "${__FILEDIR__}\..\..\..\..\src-tauri\installer\brand-assets.nsh"
 Var BrandScale
 
+!define TXT_verA_ru "Установлена"
+!define TXT_verA_en "Installed"
+!define TXT_verA_be "Усталявана"
+!define TXT_verB_ru "будет"
+!define TXT_verB_en "will be"
+!define TXT_verB_be "будзе"
+!define TXT_changeFolder_ru "Изменить папку"
+!define TXT_changeFolder_en "Change folder"
+!define TXT_changeFolder_be "Змяніць папку"
+!define TXT_uninstallInstead_ru "Удалить вместо этого"
+!define TXT_uninstallInstead_en "Uninstall instead"
+!define TXT_uninstallInstead_be "Выдаліць замест гэтага"
+!define TXT_chooseFolder_ru "Выберите папку установки"
+!define TXT_chooseFolder_en "Choose install folder"
+!define TXT_chooseFolder_be "Абярыце папку ўстаноўкі"
+!define TXT_folderLabel_ru "Папка:"
+!define TXT_folderLabel_en "Folder:"
+!define TXT_folderLabel_be "Папка:"
+!define TXT_autostart_ru "Запускать при старте Windows"
+!define TXT_autostart_en "Start with Windows"
+!define TXT_autostart_be "Запускаць пры старце Windows"
+!define TXT_stageFiles_ru "Копируем файлы…"
+!define TXT_stageFiles_en "Copying files…"
+!define TXT_stageFiles_be "Капіруем файлы…"
+!define TXT_stageRegister_ru "Регистрируем приложение…"
+!define TXT_stageRegister_en "Registering the app…"
+!define TXT_stageRegister_be "Рэгіструем праграму…"
+!define TXT_stageShortcuts_ru "Создаём ярлыки…"
+!define TXT_stageShortcuts_en "Creating shortcuts…"
+!define TXT_stageShortcuts_be "Ствараем ярлыкі…"
+!define TXT_stageDone_ru "Завершаем…"
+!define TXT_stageDone_en "Finishing up…"
+!define TXT_stageDone_be "Завяршаем…"
+!define TXT_stageRemove_ru "Удаляем файлы…"
+!define TXT_stageRemove_en "Removing files…"
+!define TXT_stageRemove_be "Выдаляем файлы…"
+!define TXT_desktop_ru "Ярлык на рабочем столе"
+!define TXT_desktop_en "Desktop shortcut"
+!define TXT_desktop_be "Ярлык на працоўным стале"
+!define TXT_delData_ru "Удалить данные приложения"
+!define TXT_delData_en "Delete app data"
+!define TXT_delData_be "Выдаліць даныя праграмы"
+
+!define TXT_tip1_ru "Доходы, расходы и переводы в разных валютах"
+!define TXT_tip1_en "Income, expenses and transfers in any currency"
+!define TXT_tip1_be "Даходы, выдаткі і пераводы ў розных валютах"
+!define TXT_tip2_ru "Курсы НБРБ и БСБ — всегда под рукой"
+!define TXT_tip2_en "NBRB and BSB exchange rates at hand"
+!define TXT_tip2_be "Курсы НБРБ і БСБ — заўсёды пад рукой"
+!define TXT_tip3_ru "Telegram-бот: записывайте расходы с телефона"
+!define TXT_tip3_en "Telegram bot: log expenses from your phone"
+!define TXT_tip3_be "Telegram-бот: запісвайце выдаткі з тэлефона"
+!define TXT_tip4_ru "Данные зашифрованы и хранятся только у вас"
+!define TXT_tip4_en "Your data is encrypted and stays with you"
+!define TXT_tip4_be "Даныя зашыфраваны і захоўваюцца толькі ў вас"
+!define TXT_winTitle_ru "Установка Финансы"
+!define TXT_winTitle_en "Finance Setup"
+!define TXT_winTitle_be "Усталёўка Фінансы"
+!define TXT_whatsnew_ru "Что нового:"
+!define TXT_whatsnew_en "What's new:"
+!define TXT_whatsnew_be "Што новага:"
+; runtime-switchable strings (NSIS LangString cannot change language after startup)
+!macro BRAND_TXT VAR KEY
+  ${If} $BrandLang == "ru"
+    StrCpy ${VAR} "${TXT_${KEY}_ru}"
+  ${ElseIf} $BrandLang == "be"
+    StrCpy ${VAR} "${TXT_${KEY}_be}"
+  ${Else}
+    StrCpy ${VAR} "${TXT_${KEY}_en}"
+  ${EndIf}
+!macroend
+
 !macro BRAND_PICK_SCALE PFX
   Function ${PFX}BrandPickScale
     System::Call "user32::GetDpiForSystem() i .r0"
@@ -229,6 +337,13 @@ Var BrandScale
       StrCpy $BrandScale 150
     ${Else}
       StrCpy $BrandScale 200
+    ${EndIf}
+    ${If} $LANGUAGE == ${LANG_RUSSIAN}
+      StrCpy $BrandLang "ru"
+    ${ElseIf} $LANGUAGE == ${LANG_BELARUSIAN}
+      StrCpy $BrandLang "be"
+    ${Else}
+      StrCpy $BrandLang "en"
     ${EndIf}
   FunctionEnd
 !macroend
@@ -279,6 +394,206 @@ Function DetectExistingInstall
 FunctionEnd
 
 ; ---------- master layout tick: window geometry + chrome hiding, continuously ----------
+!macro BRAND_DRAWSLOT TXT X Y W H FONT COLOR FLAGS
+  ${If} ${TXT} != ""
+    IntOp $7 ${X} * $BrandTargetW
+    IntOp $7 $7 / 500
+    IntOp $8 ${Y} * $BrandTargetH
+    IntOp $8 $8 / 360
+    IntOp $0 ${W} * $BrandTargetW
+    IntOp $0 $0 / 500
+    IntOp $0 $7 + $0
+    IntOp $9 ${H} * $BrandTargetH
+    IntOp $9 $9 / 360
+    IntOp $9 $8 + $9
+    System::Call 'gdi32::SelectObject(p r2, p ${FONT})'
+    System::Call 'gdi32::SetTextColor(p r2, i ${COLOR})'
+    System::Call '*(i r7, i r8, i r0, i r9) p .R0'
+    System::Call 'user32::DrawTextW(p r2, w "${TXT}", i -1, p R0, i ${FLAGS})'
+    System::Free $R0
+  ${EndIf}
+!macroend
+
+!macro BRAND_DRAWBOX STATE Y
+  ${If} ${STATE} != ""
+    IntOp $0 14 * $BrandScale
+    IntOp $0 $0 / 100
+    IntOp $7 $BrandDX - 24
+    IntOp $7 $7 * $BrandTargetW
+    IntOp $7 $7 / 500
+    IntOp $8 ${Y} * $BrandTargetH
+    IntOp $8 $8 / 360
+    IntOp $9 20 * $BrandTargetH
+    IntOp $9 $9 / 360
+    IntOp $9 $9 - $0
+    IntOp $9 $9 / 2
+    IntOp $8 $8 + $9
+    IntOp $9 $7 + $0
+    IntOp $R0 $8 + $0
+    IntOp $R1 2 * $BrandScale
+    IntOp $R1 $R1 / 100
+    ${If} $R1 < 1
+      StrCpy $R1 1
+    ${EndIf}
+    IntOp $R6 $0 / 3
+    System::Call 'gdi32::CreatePen(i 0, i R1, i 0xFFFFFF) p .R2'
+    ${If} ${STATE} = 1
+      System::Call 'gdi32::CreateSolidBrush(i 0xFFFFFF) p .R3'
+    ${Else}
+      System::Call 'gdi32::GetStockObject(i 5) p .R3'
+    ${EndIf}
+    System::Call 'gdi32::SelectObject(p r2, p R2) p .R4'
+    System::Call 'gdi32::SelectObject(p r2, p R3) p .R5'
+    System::Call 'gdi32::RoundRect(p r2, i r7, i r8, i r9, i R0, i R6, i R6)'
+    ${If} ${STATE} = 1
+      System::Call 'gdi32::SelectObject(p r2, p $BrandFontS)'
+      System::Call 'gdi32::SetTextColor(p r2, i 0x577804)'
+      System::Call '*(i r7, i r8, i r9, i R0) p .R6'
+      System::Call 'user32::DrawTextW(p r2, w "✓", i -1, p R6, i 0x25)'
+      System::Free $R6
+    ${EndIf}
+    System::Call 'gdi32::SelectObject(p r2, p R4)'
+    System::Call 'gdi32::SelectObject(p r2, p R5)'
+    System::Call 'gdi32::DeleteObject(p R2)'
+    ${If} ${STATE} = 1
+      System::Call 'gdi32::DeleteObject(p R3)'
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro BRAND_DRAWCHIP IDX X CODE
+  IntOp $7 ${X} * $BrandTargetW
+  IntOp $7 $7 / 500
+  IntOp $8 8 * $BrandTargetH
+  IntOp $8 $8 / 360
+  IntOp $9 30 * $BrandTargetW
+  IntOp $9 $9 / 500
+  IntOp $9 $7 + $9
+  IntOp $R0 20 * $BrandTargetH
+  IntOp $R0 $R0 / 360
+  IntOp $R0 $8 + $R0
+  System::Call 'gdi32::SelectObject(p r2, p $BrandFontS)'
+  ${If} $BrandLang == "${CODE}"
+    System::Call 'gdi32::CreatePen(i 0, i 1, i 0xFFFFFF) p .R2'
+    System::Call 'gdi32::CreateSolidBrush(i 0xFFFFFF) p .R3'
+    System::Call 'gdi32::SelectObject(p r2, p R2) p .R4'
+    System::Call 'gdi32::SelectObject(p r2, p R3) p .R5'
+    IntOp $R6 $R0 - $8
+    System::Call 'gdi32::RoundRect(p r2, i r7, i r8, i r9, i R0, i R6, i R6)'
+    System::Call 'gdi32::SelectObject(p r2, p R4)'
+    System::Call 'gdi32::SelectObject(p r2, p R5)'
+    System::Call 'gdi32::DeleteObject(p R2)'
+    System::Call 'gdi32::DeleteObject(p R3)'
+    System::Call 'gdi32::SetTextColor(p r2, i 0x577804)'
+  ${Else}
+    System::Call 'gdi32::SetTextColor(p r2, i 0xF6FFE8)'
+  ${EndIf}
+  System::Call '*(i r7, i r8, i r9, i R0) p .R6'
+  System::Call 'user32::DrawTextW(p r2, w "${CODE}", i -1, p R6, i 0x25)'
+  System::Free $R6
+!macroend
+
+!macro BRAND_PAINT PFX
+Function ${PFX}BrandPaint
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  Push $R6
+  Push $R7
+  IntCmp $BrandBg 0 brand_paint_done
+  IntCmp $BrandTargetW 0 brand_paint_done
+
+  ${If} $BrandFontS == ""
+    IntOp $0 13 * $BrandScale
+    IntOp $0 $0 / 100
+    IntOp $0 0 - $0
+    System::Call 'gdi32::CreateFont(i r0, i 0, i 0, i 0, i 400, i 0, i 0, i 0, i 1, i 0, i 0, i 4, i 0, t "Segoe UI") p .s'
+    Pop $BrandFontS
+    IntOp $0 30 * $BrandScale
+    IntOp $0 $0 / 100
+    IntOp $0 0 - $0
+    System::Call 'gdi32::CreateFont(i r0, i 0, i 0, i 0, i 700, i 0, i 0, i 0, i 1, i 0, i 0, i 4, i 0, t "Segoe UI") p .s'
+    Pop $BrandFontL
+  ${EndIf}
+  ${If} $BrandSrcBmp == ""
+  ${OrIf} $BrandSrcBmp == 0
+    System::Call 'user32::LoadImage(p 0, t "$BrandBgPath", i 0, i $BrandTargetW, i $BrandTargetH, i 0x10) p .s'
+    Pop $BrandSrcBmp
+  ${EndIf}
+
+  System::Call 'user32::GetDC(p 0) p .r1'
+  System::Call 'gdi32::CreateCompatibleDC(p r1) p .r2'
+  System::Call 'gdi32::CreateCompatibleDC(p r1) p .r3'
+  System::Call 'gdi32::CreateCompatibleBitmap(p r1, i $BrandTargetW, i $BrandTargetH) p .r4'
+  System::Call 'gdi32::SelectObject(p r2, p r4) p .r5'
+  System::Call 'gdi32::SelectObject(p r3, p $BrandSrcBmp) p .r6'
+  System::Call 'gdi32::BitBlt(p r2, i 0, i 0, i $BrandTargetW, i $BrandTargetH, p r3, i 0, i 0, i 0xCC0020)'
+  System::Call 'gdi32::SetBkMode(p r2, i 1)'
+
+  ${If} $BrandChips = 1
+    !insertmacro BRAND_DRAWCHIP 0 384 RU
+    !insertmacro BRAND_DRAWCHIP 1 418 EN
+    !insertmacro BRAND_DRAWCHIP 2 452 BE
+  ${EndIf}
+  !insertmacro BRAND_DRAWBOX $BrandBoxD 289
+  !insertmacro BRAND_DRAWBOX $BrandBoxF 312
+
+  ; DT_CENTER|DT_VCENTER|DT_SINGLELINE = 0x25; +DT_END_ELLIPSIS|DT_PATH_ELLIPSIS = 0x4000|0x8000
+  !insertmacro BRAND_DRAWSLOT $BrandTxtA 40 168 420 18 $BrandFontS 0xF6FFE8 0x25
+  !insertmacro BRAND_DRAWSLOT $BrandTxtB 50 212 400 20 $BrandFontS 0xF6FFE8 0x25
+  !insertmacro BRAND_DRAWSLOT $BrandTxtC 125 264 250 34 $BrandFontL 0xFFFFFF 0x25
+  !insertmacro BRAND_DRAWSLOT $BrandTxtD $BrandDX 289 $BrandDW 20 $BrandFontS 0xFFFFFF $BrandDFlags
+  !insertmacro BRAND_DRAWSLOT $BrandTxtE 40 270 420 16 $BrandFontS 0xE0F0D8 $BrandEFlags
+  !insertmacro BRAND_DRAWSLOT $BrandTxtG 40 312 420 20 $BrandFontS 0xE0F0D8 0x25
+  !insertmacro BRAND_DRAWSLOT $BrandTxtF $BrandDX 312 $BrandDW 20 $BrandFontS 0xFFFFFF $BrandDFlags
+
+  System::Call 'gdi32::SelectObject(p r2, p r5)'
+  System::Call 'gdi32::SelectObject(p r3, p r6)'
+  SendMessage $BrandBg 0x172 0 $4 $8
+  ${If} $8 P<> 0
+    System::Call 'gdi32::DeleteObject(p r8)'
+  ${EndIf}
+  System::Call 'gdi32::DeleteDC(p r2)'
+  System::Call 'gdi32::DeleteDC(p r3)'
+  System::Call 'user32::ReleaseDC(p 0, p r1)'
+
+  brand_paint_done:
+  Pop $R7
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro BRAND_PAINT ""
+!insertmacro BRAND_PAINT "un."
+
 !macro BRAND_TICK PFX
 Function ${PFX}BrandMasterTick
   ; measure wizard client
@@ -290,6 +605,30 @@ Function ${PFX}BrandMasterTick
   IntOp $R2 $3 + 0
   IntOp $R3 $4 + 0
   IntCmp $R2 0 brand_tick_done
+
+  ; one-time native chrome: emerald caption, rounded corners, dark buttons (Windows 11; ignored on 10)
+  ${If} $BrandChromeDone <> 1
+    StrCpy $BrandChromeDone 1
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4)'
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 33, *i 2, i 4)'
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 34, *i 0x577804, i 4)'
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, *i 0x577804, i 4)'
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 36, *i 0xFFFFFF, i 4)'
+  ${EndIf}
+
+  ; fade-in of the first screen
+  ${If} $BrandAlpha != ""
+  ${AndIf} $BrandAlpha >= 0
+  ${AndIf} $BrandAlpha < 255
+    IntOp $BrandAlpha $BrandAlpha + 17
+    System::Call "user32::SetLayeredWindowAttributes(p $HWNDPARENT, i 0, i $BrandAlpha, i 2)"
+    ${If} $BrandAlpha >= 255
+      System::Call "user32::GetWindowLong(p $HWNDPARENT, i -20) i .r1"
+      IntOp $1 $1 & 0xFFFF7FFF
+      System::Call "user32::SetWindowLong(p $HWNDPARENT, i -20, i r1)"
+      StrCpy $BrandAlpha -1
+    ${EndIf}
+  ${EndIf}
 
   ; latch targets once — scale from ORIGINAL client width (base 497 at 96dpi)
   IntCmp $BrandTargetW 0 brand_latch brand_havelatch brand_havelatch
@@ -348,6 +687,12 @@ Function ${PFX}BrandMasterTick
   ${AndIf} $BrandBgDone == 0
     IntOp $BrandBgDone 1 + 0
     ${NSD_SetStretchedImage} $BrandBg $BrandBgPath $BrandBgH
+    ${If} $BrandSrcBmp != ""
+    ${AndIf} $BrandSrcBmp != 0
+      System::Call 'gdi32::DeleteObject(p $BrandSrcBmp)'
+    ${EndIf}
+    StrCpy $BrandSrcBmp 0
+    StrCpy $BrandLastSig ""
   ${EndIf}
 
   ; main button at logical (175,228) 150x36 scaled
@@ -376,75 +721,61 @@ Function ${PFX}BrandMasterTick
   ${EndIf}
 
   brand_pos_link:
-  ; link at logical (150,295) 200x14 centered-ish
-  IntCmp $BrandLink1 0 brand_pos_lbl
-  IntOp $2 200 * $BrandTargetW
+  ; link / checkbox hit areas: (110,289 280x20) and (110,312 280x20)
+  IntCmp $BrandLink1 0 brand_pos_link2
+  IntOp $2 280 * $BrandTargetW
   IntOp $2 $2 / 500
-  IntOp $3 14 * $BrandTargetH
+  IntOp $3 20 * $BrandTargetH
   IntOp $3 $3 / 360
-  IntOp $4 150 * $BrandTargetW
+  IntOp $4 110 * $BrandTargetW
   IntOp $4 $4 / 500
-  IntOp $5 295 * $BrandTargetH
+  IntOp $5 289 * $BrandTargetH
   IntOp $5 $5 / 360
   System::Call "user32::MoveWindow(p $BrandLink1, i $4, i $5, i $2, i $3, i 1)"
   !insertmacro BRAND_ZTOP $BrandLink1
 
-  brand_pos_lbl:
-  ; versions line at logical (100,178) 300x14
-  IntCmp $BrandLbl1 0 brand_pos_prog
-  IntOp $2 300 * $BrandTargetW
-  IntOp $2 $2 / 500
-  IntOp $3 14 * $BrandTargetH
-  IntOp $3 $3 / 360
-  IntOp $4 100 * $BrandTargetW
-  IntOp $4 $4 / 500
-  IntOp $5 178 * $BrandTargetH
+  brand_pos_link2:
+  IntCmp $BrandLink2 0 brand_pos_prog
+  IntOp $5 312 * $BrandTargetH
   IntOp $5 $5 / 360
-  System::Call "user32::MoveWindow(p $BrandLbl1, i $4, i $5, i $2, i $3, i 1)"
-  !insertmacro BRAND_ZTOP $BrandLbl1
+  System::Call "user32::MoveWindow(p $BrandLink2, i $4, i $5, i $2, i $3, i 1)"
+  !insertmacro BRAND_ZTOP $BrandLink2
 
   brand_pos_prog:
-  ; instfiles: progress bar at logical (125,250) 250x8, percent label below
-  IntCmp $BrandProgBar 0 brand_pct_chk
+  ; instfiles: bar (125,248 250x10) with rounded ends; text is painted into the background
+  IntCmp $BrandProgBar 0 brand_autoadv
   IntOp $2 250 * $BrandTargetW
   IntOp $2 $2 / 500
-  IntOp $3 8 * $BrandTargetH
+  IntOp $3 10 * $BrandTargetH
   IntOp $3 $3 / 360
   IntOp $4 125 * $BrandTargetW
   IntOp $4 $4 / 500
-  IntOp $5 250 * $BrandTargetH
+  IntOp $5 248 * $BrandTargetH
   IntOp $5 $5 / 360
   System::Call "user32::MoveWindow(p $BrandProgBar, i $4, i $5, i $2, i $3, i 1)"
   !insertmacro BRAND_ZTOP $BrandProgBar
-
-  brand_pct_chk:
-  IntCmp $BrandPct 0 brand_autoadv
-  IntOp $2 250 * $BrandTargetW
-  IntOp $2 $2 / 500
-  IntOp $3 14 * $BrandTargetH
-  IntOp $3 $3 / 360
-  IntOp $4 125 * $BrandTargetW
-  IntOp $4 $4 / 500
-  IntOp $5 264 * $BrandTargetH
-  IntOp $5 $5 / 360
-  System::Call "user32::MoveWindow(p $BrandPct, i $4, i $5, i $2, i $3, i 1)"
-  !insertmacro BRAND_ZTOP $BrandPct
-  ; mirror percentage
-  IntCmp $BrandProgBar 0 brand_autoadv
+  ${If} $BrandBgDone == 1
+  ${AndIf} $BrandRgnDone == 0
+    IntOp $BrandRgnDone 1 + 0
+    IntOp $6 $2 + 1
+    IntOp $7 $3 + 1
+    System::Call 'gdi32::CreateRoundRectRgn(i 0, i 0, i r6, i r7, i r7, i r7) p .r6'
+    System::Call 'user32::SetWindowRgn(p $BrandProgBar, p r6, i 1)'
+  ${EndIf}
+  SendMessage $BrandProgBar 0x407 0 0 $2
   SendMessage $BrandProgBar ${PBM_GETPOS} 0 0 $1
-  ; bar range is 0..100 in practice; guard anyway
-  IntCmp $1 100 brand_pct_100
-  IntCmp $1 0 brand_pct_0 brand_pct_mid
-  brand_pct_mid:
-    StrCpy $0 "$1%"
-    Goto brand_pct_set
-  brand_pct_100:
-    StrCpy $0 "100%"
-    Goto brand_pct_set
-  brand_pct_0:
-    StrCpy $0 "0%"
-  brand_pct_set:
-  SendMessage $BrandPct ${WM_SETTEXT} 0 "STR:$0"
+  ${If} $2 > 0
+    IntOp $1 $1 * 100
+    IntOp $1 $1 / $2
+    ${If} $1 > 100
+      StrCpy $1 100
+    ${EndIf}
+    ${If} $1 > $BrandPctMax
+      StrCpy $BrandPctMax $1
+    ${EndIf}
+  ${EndIf}
+  StrCpy $BrandTxtB $BrandStageText
+  StrCpy $BrandTxtC "$BrandPctMax%"
 
   brand_autoadv:
   ; auto-advance to finish once sections complete (Next enabled by wizard)
@@ -456,6 +787,101 @@ Function ${PFX}BrandMasterTick
       IntOp $BrandAdvanced 1 + 0
     ${EndIf}
   ${EndIf}
+  ; click polling for painted links/checkboxes and language chips
+  StrCpy $0 0
+  ${If} $BrandActD != ""
+    StrCpy $0 1
+  ${EndIf}
+  ${If} $BrandChips = 1
+    StrCpy $0 1
+  ${EndIf}
+  ${If} $0 = 1
+  ${AndIf} $BrandBusy = 0
+    System::Call 'user32::GetAsyncKeyState(i 1) i .r1'
+    IntOp $1 $1 & 0x8000
+    ${If} $1 = 0
+      StrCpy $BrandMouseDown 0
+    ${ElseIf} $BrandMouseDown = 0
+      StrCpy $BrandMouseDown 1
+      System::Alloc 8
+      Pop $2
+      System::Call 'user32::GetCursorPos(p r2)'
+      System::Call 'user32::ScreenToClient(p $HWNDPARENT, p r2)'
+      System::Call '*$2(i .r3, i .r4)'
+      System::Free $2
+      StrCpy $BrandNewLang ""
+      IntOp $7 6 * $BrandTargetH
+      IntOp $7 $7 / 360
+      IntOp $8 30 * $BrandTargetH
+      IntOp $8 $8 / 360
+      ${If} $BrandChips = 1
+      ${AndIf} $4 >= $7
+      ${AndIf} $4 < $8
+        IntOp $5 382 * $BrandTargetW
+        IntOp $5 $5 / 500
+        IntOp $6 416 * $BrandTargetW
+        IntOp $6 $6 / 500
+        IntOp $9 450 * $BrandTargetW
+        IntOp $9 $9 / 500
+        IntOp $R0 486 * $BrandTargetW
+        IntOp $R0 $R0 / 500
+        ${If} $3 >= $5
+        ${AndIf} $3 < $6
+          StrCpy $BrandNewLang ${LANG_RUSSIAN}
+        ${ElseIf} $3 >= $6
+        ${AndIf} $3 < $9
+          StrCpy $BrandNewLang ${LANG_ENGLISH}
+        ${ElseIf} $3 >= $9
+        ${AndIf} $3 < $R0
+          StrCpy $BrandNewLang ${LANG_BELARUSIAN}
+        ${EndIf}
+      ${EndIf}
+      ${If} $BrandNewLang != ""
+      ${AndIf} $BrandNewLang != $LANGUAGE
+        StrCpy $BrandBusy 1
+        Call $BrandActLang
+        StrCpy $BrandBusy 0
+      ${ElseIf} $BrandNewLang == ""
+      ${AndIf} $BrandActD != ""
+        IntOp $5 110 * $BrandTargetW
+        IntOp $5 $5 / 500
+        IntOp $6 390 * $BrandTargetW
+        IntOp $6 $6 / 500
+        IntOp $7 289 * $BrandTargetH
+        IntOp $7 $7 / 360
+        IntOp $8 309 * $BrandTargetH
+        IntOp $8 $8 / 360
+        IntOp $9 312 * $BrandTargetH
+        IntOp $9 $9 / 360
+        IntOp $R0 332 * $BrandTargetH
+        IntOp $R0 $R0 / 360
+        ${If} $3 >= $5
+        ${AndIf} $3 < $6
+          ${If} $4 >= $7
+          ${AndIf} $4 < $8
+            StrCpy $BrandBusy 1
+            Call $BrandActD
+            StrCpy $BrandBusy 0
+          ${ElseIf} $BrandActF != ""
+          ${AndIf} $4 >= $9
+          ${AndIf} $4 < $R0
+            StrCpy $BrandBusy 1
+            Call $BrandActF
+            StrCpy $BrandBusy 0
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  ; paint dynamic text into the background whenever it changes
+  ${If} $BrandBgDone == 1
+    StrCpy $0 "$BrandTxtA|$BrandTxtB|$BrandTxtC|$BrandTxtD|$BrandTxtE|$BrandTxtF|$BrandBoxD|$BrandBoxF|$BrandLang|$BrandTxtG"
+    ${If} $0 != $BrandLastSig
+      StrCpy $BrandLastSig $0
+      Call ${PFX}BrandPaint
+    ${EndIf}
+  ${EndIf}
   brand_tick_done:
 FunctionEnd
 !macroend
@@ -464,43 +890,34 @@ FunctionEnd
 ; ---------- asset extraction: fixed compile-time paths, runtime name selection ----------
 Function BrandExtractAssets
   Call BrandPickScale
-  ${If} $BrandScale == 100
-    !insertmacro BRAND_EXTRACT_100
-  ${ElseIf} $BrandScale == 125
-    !insertmacro BRAND_EXTRACT_125
-  ${ElseIf} $BrandScale == 150
-    !insertmacro BRAND_EXTRACT_150
-  ${Else}
-    !insertmacro BRAND_EXTRACT_200
-  ${EndIf}
+  !insertmacro BRAND_EXTRACT_ALL
 
-  ; runtime selection of actual file names by state+language
+  ; runtime selection of actual file names by state
   ${If} $BrandState == -2
     StrCpy $0 "welcome"
-  ${Else}
-    StrCpy $0 "update"
-  ${EndIf}
-  StrCpy $BrandBgPath "$PLUGINSDIR\bg-$0.bmp"
-
-  ${If} $LANGUAGE == ${LANG_RUSSIAN}
-    StrCpy $1 "ru"
-  ${Else}
-    StrCpy $1 "en"
-  ${EndIf}
-  ${If} $BrandState == -2
     StrCpy $2 "install"
   ${ElseIf} $BrandState == 0
+    StrCpy $0 "update"
     StrCpy $2 "reinstall"
   ${Else}
+    StrCpy $0 "update"
     StrCpy $2 "update"
   ${EndIf}
-  StrCpy $BrandBtnPath "$PLUGINSDIR\btn-$2-$1.bmp"
+  StrCpy $BrandBgPath "$PLUGINSDIR\bg-$0.bmp"
+  StrCpy $BrandBtnPath "$PLUGINSDIR\btn-$2.bmp"
 FunctionEnd
 
 ; ---------- page 1: welcome / already-installed ----------
 Page custom BrandWelcome
 
 Function BrandWelcome
+  ${If} $BrandChromeDone <> 1
+    System::Call "user32::GetWindowLong(p $HWNDPARENT, i -20) i .r1"
+    IntOp $1 $1 | 0x80000
+    System::Call "user32::SetWindowLong(p $HWNDPARENT, i -20, i r1)"
+    System::Call "user32::SetLayeredWindowAttributes(p $HWNDPARENT, i 0, i 0, i 2)"
+    StrCpy $BrandAlpha 0
+  ${EndIf}
   ${If} $PassiveMode = 1
     Abort
   ${EndIf}
@@ -520,12 +937,31 @@ Function BrandWelcome
   Pop $BrandBg
   ${NSD_SetStretchedImage} $BrandBg $BrandBgPath $BrandBgH
 
-  ; versions line (only when already installed): "Установлена X → будет Y"
-  ${If} $BrandState <> -2
-    nsDialogs::CreateControl STATIC ${WS_VISIBLE}|${WS_CHILD}|${SS_CENTER} 0 0 0 10u 10u "$(brandVerLineA) $ExistingVersion → $(brandVerLineB) ${VERSION}"
-    Pop $BrandLbl1
-    SetCtlColors $BrandLbl1 0xE8FFF6 0x1CA679
-  ${EndIf}
+  StrCpy $BrandSrcBmp 0
+  StrCpy $BrandLastSig ""
+  StrCpy $BrandActD ""
+  StrCpy $BrandActF ""
+  StrCpy $BrandDX 90
+  StrCpy $BrandDW 320
+  StrCpy $BrandDFlags 0x25
+  StrCpy $BrandBoxD ""
+  StrCpy $BrandBoxF ""
+  StrCpy $BrandTxtG ""
+  StrCpy $BrandEFlags 0x4025
+  StrCpy $BrandChips 0
+  StrCpy $BrandActLang ""
+  StrCpy $BrandMouseDown 1
+  StrCpy $BrandBusy 0
+  StrCpy $BrandTxtA ""
+  StrCpy $BrandTxtB ""
+  StrCpy $BrandTxtC ""
+  StrCpy $BrandTxtD ""
+  StrCpy $BrandTxtE ""
+  StrCpy $BrandTxtF ""
+  StrCpy $BrandLink2 0
+  StrCpy $BrandChips 1
+  GetFunctionAddress $BrandActLang BrandLangSwitch
+  Call BrandSetTexts
 
   ; main bitmap button
   nsDialogs::CreateControl BUTTON ${WS_VISIBLE}|${WS_CHILD}|${WS_TABSTOP}|${BS_BITMAP} 0 0 0 10u 10u ""
@@ -540,16 +976,10 @@ Function BrandWelcome
 
   ; link: clean install → change folder; installed → uninstall instead
   ${If} $BrandState == -2
-    nsDialogs::CreateControl STATIC ${WS_VISIBLE}|${WS_CHILD}|${SS_CENTER}|${SS_NOTIFY} 0 0 0 10u 10u "$(brandChangeFolder)"
-    Pop $BrandLink1
-    ${NSD_OnClick} $BrandLink1 BrandChangeFolder
+  GetFunctionAddress $BrandActD BrandChangeFolder
   ${Else}
-    nsDialogs::CreateControl STATIC ${WS_VISIBLE}|${WS_CHILD}|${SS_CENTER}|${SS_NOTIFY} 0 0 0 10u 10u "$(brandUninstallInstead)"
-    Pop $BrandLink1
-    ${NSD_OnClick} $BrandLink1 BrandUninstallInstead
+  GetFunctionAddress $BrandActD BrandUninstallInstead
   ${EndIf}
-  System::Call 'uxtheme::SetWindowTheme(p $BrandLink1, w "", w "")'
-  SetCtlColors $BrandLink1 0xFFFFFF 0x2CC48E
 
 
   ${NSD_CreateTimer} BrandMasterTick 25
@@ -557,16 +987,60 @@ Function BrandWelcome
   nsDialogs::Show
 FunctionEnd
 
+Function BrandSetTexts
+  ${If} $BrandState <> -2
+    !insertmacro BRAND_TXT $R0 verA
+    !insertmacro BRAND_TXT $R1 verB
+    StrCpy $BrandTxtA "$R0 $ExistingVersion → $R1 ${VERSION}"
+    !insertmacro BRAND_TXT $BrandTxtD uninstallInstead
+    StrCpy $BrandTxtE ""
+    ${If} $BrandState = 1
+      StrCpy $BrandEFlags 0x8025
+      !insertmacro BRAND_TXT $R0 whatsnew
+      ${If} $BrandLang == "ru"
+        StrCpy $BrandTxtE "$R0 ${TXT_whatsnewText_ru}"
+      ${ElseIf} $BrandLang == "be"
+        StrCpy $BrandTxtE "$R0 ${TXT_whatsnewText_be}"
+      ${Else}
+        StrCpy $BrandTxtE "$R0 ${TXT_whatsnewText_en}"
+      ${EndIf}
+    ${EndIf}
+  ${Else}
+    StrCpy $BrandTxtA ""
+    !insertmacro BRAND_TXT $BrandTxtD changeFolder
+    !insertmacro BRAND_TXT $R0 folderLabel
+    StrCpy $BrandTxtE "$R0 $INSTDIR"
+  ${EndIf}
+FunctionEnd
+
+Function BrandLangSwitch
+  StrCpy $LANGUAGE $BrandNewLang
+  ${If} $BrandNewLang == ${LANG_RUSSIAN}
+    System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w "${TXT_winTitle_ru}")'
+  ${ElseIf} $BrandNewLang == ${LANG_BELARUSIAN}
+    System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w "${TXT_winTitle_be}")'
+  ${Else}
+    System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w "${TXT_winTitle_en}")'
+  ${EndIf}
+  Call BrandExtractAssets
+  StrCpy $BrandBgDone 0
+  StrCpy $BrandBtnImgDone 0
+  Call BrandSetTexts
+FunctionEnd
+
 Function BrandInstallClick
   SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 FunctionEnd
 
 Function BrandChangeFolder
-  nsDialogs::SelectFolderDialog "$(brandChooseFolder)" "$INSTDIR"
+  !insertmacro BRAND_TXT $R0 chooseFolder
+  nsDialogs::SelectFolderDialog "$R0" "$INSTDIR"
   Pop $0
   ${If} $0 != "error"
   ${AndIf} $0 != ""
     StrCpy $INSTDIR $0
+    !insertmacro BRAND_TXT $R0 folderLabel
+    StrCpy $BrandTxtE "$R0 $INSTDIR"
   ${EndIf}
 FunctionEnd
 
@@ -636,17 +1110,14 @@ FunctionEnd
 !macroend
 !insertmacro BRAND_RELAYOUT ""
 
+!macro BRAND_STAGE KEY TIP
+  !insertmacro BRAND_TXT $BrandStageText ${KEY}
+  !insertmacro BRAND_TXT $BrandTxtG ${TIP}
+  Call BrandRelayout
+!macroend
+
 Function BrandInstFilesLeave
-  FileOpen $0 "$TEMP\brand-leave.txt" w
-  FileWrite $0 "leave1"
-  FileClose $0
   StrCpy $BrandPageKind 0
-  FileOpen $0 "$TEMP\brand-leave.txt" a
-  FileWrite $0 " leave2"
-  FileClose $0
-  FileOpen $0 "$TEMP\brand-leave.txt" a
-  FileWrite $0 " leave3"
-  FileClose $0
 FunctionEnd
 
 !macro BRAND_INSTCORE PFX
@@ -690,12 +1161,38 @@ Function ${PFX}BrandInstFilesCore
     Goto brand_if_scan
   brand_if_scan_done:
 
-  ; percent mirror label
-  System::Call 'user32::CreateWindowEx(i 0, w "STATIC", w "", i ${WS_VISIBLE}|${WS_CHILD}|${SS_CENTER}, i 0, i 0, i 10, i 10, p $BrandDialog, i 0, i 0, i 0) p .s'
-  Pop $BrandPct
-  SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
-  SendMessage $BrandPct ${WM_SETFONT} $1 1
-  SetCtlColors $BrandPct 0xFFFFFF 0x23B484
+  StrCpy $BrandPctMax 0
+  StrCpy $BrandTxtG ""
+  StrCpy $BrandEFlags 0x4025
+  StrCpy $BrandRgnDone 0
+  StrCpy $BrandActD ""
+  StrCpy $BrandActF ""
+  StrCpy $BrandSrcBmp 0
+  StrCpy $BrandLastSig ""
+  StrCpy $BrandActD ""
+  StrCpy $BrandActF ""
+  StrCpy $BrandDX 90
+  StrCpy $BrandDW 320
+  StrCpy $BrandDFlags 0x25
+  StrCpy $BrandBoxD ""
+  StrCpy $BrandBoxF ""
+  StrCpy $BrandTxtG ""
+  StrCpy $BrandEFlags 0x4025
+  StrCpy $BrandChips 0
+  StrCpy $BrandActLang ""
+  StrCpy $BrandMouseDown 1
+  StrCpy $BrandBusy 0
+  StrCpy $BrandTxtA ""
+  StrCpy $BrandTxtB ""
+  StrCpy $BrandTxtC ""
+  StrCpy $BrandTxtD ""
+  StrCpy $BrandTxtE ""
+  StrCpy $BrandTxtF ""
+
+  ; native bar: flat white fill on a dark emerald track (rounded to a pill in the tick)
+  System::Call 'uxtheme::SetWindowTheme(p $BrandProgBar, w "", w "")'
+  SendMessage $BrandProgBar 0x409 0 0xFFFFFF
+  SendMessage $BrandProgBar 0x2001 0 0x465F06
 
   Call ${PFX}BrandMasterTick
 FunctionEnd
@@ -715,15 +1212,8 @@ Function BrandFinish
   ${If} $PassiveMode = 1
     Abort
   ${EndIf}
-  FileOpen $0 "$TEMP\brand-fin.txt" w
-  FileWrite $0 "finish reached"
-  FileClose $0
 
-  ${If} $LANGUAGE == ${LANG_RUSSIAN}
-    StrCpy $BrandBtnPath "$PLUGINSDIR\btn-launch-ru.bmp"
-  ${Else}
-    StrCpy $BrandBtnPath "$PLUGINSDIR\btn-launch-en.bmp"
-  ${EndIf}
+  StrCpy $BrandBtnPath "$PLUGINSDIR\btn-launch.bmp"
   StrCpy $BrandBgPath "$PLUGINSDIR\bg-finish.bmp"
 
   nsDialogs::Create 1044
@@ -753,12 +1243,38 @@ Function BrandFinish
   SendMessage $BrandDialog 0x128 0x10001 0
   SendMessage $HWNDPARENT 0x128 0x10001 0
 
-  ; desktop shortcut toggle: clickable label with a glyph box (default on)
+  StrCpy $BrandSrcBmp 0
+  StrCpy $BrandLastSig ""
+  StrCpy $BrandActD ""
+  StrCpy $BrandActF ""
+  StrCpy $BrandDX 90
+  StrCpy $BrandDW 320
+  StrCpy $BrandDFlags 0x25
+  StrCpy $BrandBoxD ""
+  StrCpy $BrandBoxF ""
+  StrCpy $BrandTxtG ""
+  StrCpy $BrandEFlags 0x4025
+  StrCpy $BrandChips 0
+  StrCpy $BrandActLang ""
+  StrCpy $BrandMouseDown 1
+  StrCpy $BrandBusy 0
+  StrCpy $BrandTxtA ""
+  StrCpy $BrandTxtB ""
+  StrCpy $BrandTxtC ""
+  StrCpy $BrandTxtE ""
+
+  ; two toggles painted into the background: desktop shortcut (on) and start with Windows (off)
   StrCpy $BrandChecked 1
-  ${NSD_CreateLabel} 0 0 10u 10u "☑  $(brandDesktopShortcut)"
-  Pop $BrandLink1
-  SetCtlColors $BrandLink1 0xFFFFFF 0x2CC48E
-  ${NSD_OnClick} $BrandLink1 BrandFinToggle
+  StrCpy $BrandAutostart 0
+  StrCpy $BrandDX 174
+  StrCpy $BrandDW 280
+  StrCpy $BrandDFlags 0x24
+  StrCpy $BrandBoxD 1
+  StrCpy $BrandBoxF 0
+  !insertmacro BRAND_TXT $BrandTxtD desktop
+  !insertmacro BRAND_TXT $BrandTxtF autostart
+  GetFunctionAddress $BrandActD BrandFinToggle
+  GetFunctionAddress $BrandActF BrandAutoToggle
 
   ${NSD_CreateTimer} BrandMasterTick 25
 
@@ -768,11 +1284,19 @@ FunctionEnd
 Function BrandFinToggle
   ${If} $BrandChecked = 1
     StrCpy $BrandChecked 0
-    ${NSD_SetText} $BrandLink1 "☐  $(brandDesktopShortcut)"
   ${Else}
     StrCpy $BrandChecked 1
-    ${NSD_SetText} $BrandLink1 "☑  $(brandDesktopShortcut)"
   ${EndIf}
+  StrCpy $BrandBoxD $BrandChecked
+FunctionEnd
+
+Function BrandAutoToggle
+  ${If} $BrandAutostart = 1
+    StrCpy $BrandAutostart 0
+  ${Else}
+    StrCpy $BrandAutostart 1
+  ${EndIf}
+  StrCpy $BrandBoxF $BrandAutostart
 FunctionEnd
 
 Function BrandLaunchClick
@@ -783,6 +1307,9 @@ FunctionEnd
 Function BrandFinishLeave
   ${If} $BrandChecked = 1
     Call CreateOrUpdateDesktopShortcut
+  ${EndIf}
+  ${If} $BrandAutostart = 1
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "finance-app" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
   ${EndIf}
 FunctionEnd
 
@@ -805,12 +1332,8 @@ Function un.BrandConfirm
     Abort
   ${EndIf}
   Call un.BrandPickScale
-  StrCpy $BrandBgPath "$INSTDIR\uninstall-ui\bg-uninstall-$BrandScale.bmp"
-  ${If} $LANGUAGE == ${LANG_RUSSIAN}
-    StrCpy $BrandBtnPath "$INSTDIR\uninstall-ui\btn-uninstall-ru-$BrandScale.bmp"
-  ${Else}
-    StrCpy $BrandBtnPath "$INSTDIR\uninstall-ui\btn-uninstall-en-$BrandScale.bmp"
-  ${EndIf}
+  StrCpy $BrandBgPath "$INSTDIR\uninstall-ui\bg-uninstall-$BrandLang-$BrandScale.bmp"
+  StrCpy $BrandBtnPath "$INSTDIR\uninstall-ui\btn-uninstall-$BrandLang-$BrandScale.bmp"
 
   nsDialogs::Create 1044
   Pop $BrandDialog
@@ -838,24 +1361,58 @@ Function un.BrandConfirm
   SendMessage $BrandDialog 0x128 0x10001 0
   SendMessage $HWNDPARENT 0x128 0x10001 0
 
+  StrCpy $BrandSrcBmp 0
+  StrCpy $BrandLastSig ""
+  StrCpy $BrandActD ""
+  StrCpy $BrandActF ""
+  StrCpy $BrandDX 90
+  StrCpy $BrandDW 320
+  StrCpy $BrandDFlags 0x25
+  StrCpy $BrandBoxD ""
+  StrCpy $BrandBoxF ""
+  StrCpy $BrandTxtG ""
+  StrCpy $BrandEFlags 0x4025
+  StrCpy $BrandChips 0
+  StrCpy $BrandActLang ""
+  StrCpy $BrandMouseDown 1
+  StrCpy $BrandBusy 0
+  StrCpy $BrandTxtA ""
+  StrCpy $BrandTxtB ""
+  StrCpy $BrandTxtC ""
+  StrCpy $BrandTxtE ""
+  StrCpy $BrandTxtF ""
+  StrCpy $BrandLink2 0
   StrCpy $BrandChecked 0
-  ${NSD_CreateLabel} 0 0 10u 10u "☐  $(deleteAppData)"
-  Pop $BrandLink1
-  SetCtlColors $BrandLink1 0xFFFFFF 0x2CC48E
-  ${NSD_OnClick} $BrandLink1 un.BrandUnToggle
+  StrCpy $BrandDX 174
+  StrCpy $BrandDW 280
+  StrCpy $BrandDFlags 0x24
+  StrCpy $BrandBoxD 0
+  !insertmacro BRAND_TXT $BrandTxtD delData
+  StrCpy $BrandChips 1
+  GetFunctionAddress $BrandActLang un.BrandLangSwitch
+  GetFunctionAddress $BrandActD un.BrandUnToggle
 
   ${NSD_CreateTimer} un.BrandMasterTick 25
   nsDialogs::Show
 FunctionEnd
 
+Function un.BrandLangSwitch
+  StrCpy $LANGUAGE $BrandNewLang
+  Call un.BrandPickScale
+  StrCpy $BrandBgPath "$INSTDIR\uninstall-ui\bg-uninstall-$BrandLang-$BrandScale.bmp"
+  StrCpy $BrandBtnPath "$INSTDIR\uninstall-ui\btn-uninstall-$BrandLang-$BrandScale.bmp"
+  StrCpy $BrandBgDone 0
+  StrCpy $BrandBtnImgDone 0
+  !insertmacro BRAND_TXT $BrandTxtD delData
+FunctionEnd
+
 Function un.BrandUnToggle
   ${If} $BrandChecked = 1
     StrCpy $BrandChecked 0
-    ${NSD_SetText} $BrandLink1 "☐  $(deleteAppData)"
   ${Else}
     StrCpy $BrandChecked 1
-    ${NSD_SetText} $BrandLink1 "☑  $(deleteAppData)"
   ${EndIf}
+  StrCpy $BrandBoxD $BrandChecked
 FunctionEnd
 
 Function un.BrandUninstallClick
@@ -872,7 +1429,7 @@ UninstPage custom un.BrandConfirm un.BrandConfirmLeave
 Function un.BrandInstFilesShow
   SetAutoClose true
   Call un.BrandPickScale
-  StrCpy $BrandBgPath "$INSTDIR\uninstall-ui\bg-uninstalling-$BrandScale.bmp"
+  StrCpy $BrandBgPath "$INSTDIR\uninstall-ui\bg-uninstalling-$BrandLang-$BrandScale.bmp"
   Call un.BrandInstFilesCore
 FunctionEnd
 
@@ -894,18 +1451,6 @@ FunctionEnd
 {{/each}}
 
 ; Branded installer UI strings
-LangString brandVerLineA ${LANG_RUSSIAN} "Установлена"
-LangString brandVerLineA ${LANG_ENGLISH} "Installed"
-LangString brandVerLineB ${LANG_RUSSIAN} "будет"
-LangString brandVerLineB ${LANG_ENGLISH} "will be"
-LangString brandChangeFolder ${LANG_RUSSIAN} "Изменить папку"
-LangString brandChangeFolder ${LANG_ENGLISH} "Change folder"
-LangString brandUninstallInstead ${LANG_RUSSIAN} "Удалить вместо этого"
-LangString brandUninstallInstead ${LANG_ENGLISH} "Uninstall instead"
-LangString brandChooseFolder ${LANG_RUSSIAN} "Выберите папку установки"
-LangString brandChooseFolder ${LANG_ENGLISH} "Choose install folder"
-LangString brandDesktopShortcut ${LANG_RUSSIAN} "Ярлык на рабочем столе"
-LangString brandDesktopShortcut ${LANG_ENGLISH} "Desktop shortcut"
 
 
 Function .onInit
@@ -1082,6 +1627,7 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  !insertmacro BRAND_STAGE stageFiles tip1
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
@@ -1113,6 +1659,7 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
 
+  !insertmacro BRAND_STAGE stageRegister tip2
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateDirectory "$INSTDIR\uninstall-ui"
@@ -1158,6 +1705,7 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
+  !insertmacro BRAND_STAGE stageShortcuts tip3
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
@@ -1174,6 +1722,7 @@ Section Install
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
 
+  !insertmacro BRAND_STAGE stageDone tip4
   ; Auto close this page for passive mode
   ${If} $PassiveMode = 1
     SetAutoClose true
@@ -1214,6 +1763,7 @@ Function un.onInit
 FunctionEnd
 
 Section Uninstall
+  !insertmacro BRAND_TXT $BrandStageText stageRemove
   Call un.BrandRelayout
 
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
@@ -1304,6 +1854,7 @@ Section Uninstall
   ; If it doesn't exist, it does nothing.
   ; We do this when not updating (to preserve the registry value on updates)
   ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "finance-app"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
 
