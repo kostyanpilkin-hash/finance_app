@@ -25,8 +25,6 @@ const ENTRY_CURRENCIES = ["BYN", "USD", "EUR", "RUB"];
 /** Receipt photos are capped so a huge file can't stall the app. */
 const MAX_PHOTO_MB = 15;
 const MAX_PHOTO_BYTES = MAX_PHOTO_MB * 1024 * 1024;
-/** Up to this many accounts are one-click chips; more fall back to a dropdown. */
-const CHIP_ACCOUNTS = 6;
 /** Most-used categories offered as chips, counted over this many days. */
 const TOP_CATS = 5;
 const TOP_CATS_DAYS = 90;
@@ -59,29 +57,20 @@ function Chip({ selected, onClick, invalid, children }: {
   );
 }
 
-/** Accounts as chips (few) or a dropdown (many). */
+/** Accounts as one-click chips, however many — they wrap into rows. */
 function AccountPicker({ id, value, onChange, accounts, invalid, placeholder }: {
   id: string; value: string; onChange: (id: string) => void; accounts: AccountRow[]; invalid?: boolean; placeholder: string;
 }) {
-  if (accounts.length <= CHIP_ACCOUNTS) {
-    return (
-      <div id={id} role="group" aria-label={placeholder} className="flex flex-wrap gap-2">
-        {accounts.map((a) => (
-          <Chip key={a.id} selected={value === a.id} onClick={() => onChange(a.id)} invalid={invalid}>
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: a.color ?? "#9ca3af" }} />
-            <span className="truncate">{a.name}{a.last4 ? ` ·${a.last4}` : ""}</span>
-            <span className="text-xs text-muted-foreground">{a.currency}</span>
-          </Chip>
-        ))}
-      </div>
-    );
-  }
   return (
-    <RichSelect id={id} invalid={invalid} placeholder={placeholder} value={value} onChange={onChange}
-      items={[
-        { value: "", label: placeholder },
-        ...accounts.map((a) => ({ value: a.id, label: `${a.name}${a.last4 ? ` ·${a.last4}` : ""} (${a.currency})`, dot: a.color })),
-      ]} />
+    <div id={id} role="group" aria-label={placeholder} className="flex flex-wrap gap-2">
+      {accounts.map((a) => (
+        <Chip key={a.id} selected={value === a.id} onClick={() => onChange(a.id)} invalid={invalid}>
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: a.color ?? "#9ca3af" }} />
+          <span className="truncate">{a.name}{a.last4 ? ` ·${a.last4}` : ""}</span>
+          <span className="text-xs text-muted-foreground">{a.currency}</span>
+        </Chip>
+      ))}
+    </div>
   );
 }
 
