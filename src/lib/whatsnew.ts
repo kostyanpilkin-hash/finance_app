@@ -10,6 +10,29 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.5.2",
+    items: {
+      ru: [
+        "Счета в форме операции снова всегда кнопками в один клик — сколько бы счетов ни было",
+        "Установщик Windows — в фирменном стиле приложения: одно окно вместо мастера",
+        "Окно обновления и деинсталлятор получили тот же фирменный вид",
+        "Установщики MSI и macOS — со своими брендированными диалогами и фоном",
+      ],
+      be: [
+        "Рахункі ў форме аперацыі зноў заўсёды кнопкамі ў адзін клік — колькі б рахункаў ні было",
+        "Усталёўнік Windows — у фірменным стылі праграмы: адно акно замест майстра",
+        "Акно абнаўлення і дэінсталятар атрымалі той жа фірменны выгляд",
+        "Усталёўнікі MSI і macOS — з сваімі брандаванымі дыялогамі і фонам",
+      ],
+      en: [
+        "Accounts in the entry form are one-click chips again — however many you have",
+        "The Windows installer wears the app's own style: one window instead of a wizard",
+        "The update window and uninstaller got the same branded look",
+        "MSI and macOS installers come with their own branded dialogs and background",
+      ],
+    },
+  },
+  {
     version: "0.5.1",
     items: {
       ru: [

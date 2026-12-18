@@ -19,7 +19,7 @@
 - Все handlebars-переменные и структура секций форка — как в оригинале; diff форка минимален (UI-слой + удалённые страницы).
 - Тексты установщика: ru + en через LangString, как в стоке.
 - Репозиторий публичный — ноль личных данных и локальных путей в коммитимых файлах (пути в шаблоне только относительные/handlebars).
-- Windows, shell git-bash, перед cargo `export PATH="/e/Work/tools/strawberry-perl/perl/bin:$PATH"`, без `> nul`.
+- Windows, shell git-bash, перед cargo `export PATH="<strawberry-perl>/perl/bin:$PATH" (путь — см. AGENTS.md)`, без `> nul`.
 - Не пушить. Коммиты локальные, с Devin-трейлером.
 
 ## Review Focus
