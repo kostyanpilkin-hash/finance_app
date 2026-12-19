@@ -5,6 +5,7 @@ mod cloud;
 mod commands;
 mod keystore;
 mod net;
+mod profile;
 mod scheduler;
 mod state;
 mod sync;
@@ -23,10 +24,16 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    // Test profiles drop the single-instance guard: running parallel copies
+    // is the whole point of a profile (the guard keys on the app identifier,
+    // which profiles cannot change). Ordinary runs register it as before.
+    if profile::profile().is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -108,6 +115,15 @@ pub fn run() {
             commands::unlock_db,
         ])
         .setup(|app| {
+            // A test profile brands its window so parallel copies are easy
+            // to tell apart on screen and in the taskbar.
+            if let Some(p) = profile::profile() {
+                if let Some(w) = app.get_webview_window("main") {
+                    if let Ok(title) = w.title() {
+                        let _ = w.set_title(&format!("{title} — {p}"));
+                    }
+                }
+            }
             applog::init(app.handle());
             finance_engine::install_log_sink(crate::applog::append);
             let state = match state::init_db(app) {

@@ -1,6 +1,5 @@
 use finance_storage::{db::Db, repos, secrets, Actor, Source};
 use std::sync::OnceLock;
-use tauri::Manager;
 
 /// Where to read the db key until we know instance_id (stored inside the db).
 /// Chicken-and-egg: the instance id lives in `meta`, which is encrypted. So the
@@ -80,7 +79,7 @@ pub(crate) fn actor_on(
 
 pub fn init_db(app: &tauri::App) -> Result<AppState, String> {
     install_key_store();
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = crate::profile::data_dir(app.handle())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // A restore staged by backup_restore is swapped in before any connection.
     finance_storage::backup::apply_pending_restore(&dir).map_err(|e| e.to_string())?;

@@ -56,8 +56,18 @@ fn decode_hex(h: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Keyring service of the current profile: test profiles get their own
+/// entry namespace (`by.kostyan.finance-standA`) so parallel copies of the
+/// app never share device tokens or db keys.
+fn service() -> String {
+    match crate::profile::profile() {
+        Some(p) => format!("{SERVICE}-{p}"),
+        None => SERVICE.into(),
+    }
+}
+
 fn entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, account).map_err(|e| e.to_string())
+    keyring::Entry::new(&service(), account).map_err(|e| e.to_string())
 }
 
 fn os_read(account: &str) -> Result<Option<Vec<u8>>, String> {

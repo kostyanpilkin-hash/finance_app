@@ -12,6 +12,7 @@ pub fn app_info(app: AppHandle) -> serde_json::Value {
         "version": app.package_info().version.to_string(),
         "apiVersion": finance_api::API_VERSION,
         "platform": std::env::consts::OS,
+        "profile": crate::profile::profile(),
     })
 }
 
@@ -430,8 +431,7 @@ pub async fn backup_create(state: State<'_, AppState>) -> Result<String, String>
 
 #[tauri::command]
 pub async fn backup_list(app: AppHandle) -> Vec<String> {
-    app.path()
-        .app_data_dir()
+    crate::profile::data_dir(&app)
         .map(|dir| finance_storage::backup::list(&dir))
         .unwrap_or_default()
 }
@@ -441,7 +441,7 @@ pub async fn backup_list(app: AppHandle) -> Vec<String> {
 /// startup-error screen too (no AppState needed).
 #[tauri::command]
 pub async fn backup_restore(app: AppHandle, name: String) -> Result<(), String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = crate::profile::data_dir(&app)?;
     let key = finance_storage::secrets::read_key("primary")
         .map_err(|e| e.to_string())?
         .ok_or("database key unavailable")?;
@@ -682,7 +682,7 @@ pub fn db_status(app: AppHandle) -> &'static str {
 #[tauri::command]
 pub fn startup_error(app: AppHandle) -> Option<Value> {
     let e = app.try_state::<crate::state::StartupError>()?;
-    let dir = app.path().app_data_dir().ok()?;
+    let dir = crate::profile::data_dir(&app).ok()?;
     Some(json!({"message": e.0, "dataDir": dir.to_string_lossy()}))
 }
 
@@ -690,7 +690,7 @@ pub fn startup_error(app: AppHandle) -> Option<Value> {
 /// stores it in the OS keyring. The frontend relaunches on success.
 #[tauri::command]
 pub async fn unlock_db(app: AppHandle, recovery: String) -> Result<(), String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = crate::profile::data_dir(&app)?;
     run(move || crate::state::unlock_with_recovery(&dir, &recovery)).await
 }
 

@@ -7,8 +7,7 @@ use std::sync::OnceLock;
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn init(app: &tauri::AppHandle) {
-    use tauri::Manager;
-    if let Ok(dir) = app.path().app_data_dir() {
+    if let Ok(dir) = crate::profile::data_dir(app) {
         let dir = dir.join("logs");
         let _ = std::fs::create_dir_all(&dir);
         let _ = DIR.set(dir);
