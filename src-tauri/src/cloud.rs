@@ -346,6 +346,227 @@ pub(crate) async fn upload_with(
     Ok(())
 }
 
+// ---------- connecting a device to an existing cloud family ----------
+
+/// What the server hands out in `POST /cloud/devices/claim`.
+struct Grant {
+    device_token: String,
+    family_id: String,
+    user_id: String,
+    sync_epoch: String,
+    family_user_ids: Vec<String>,
+}
+
+impl Grant {
+    fn parse(body: &Value) -> Result<Grant, String> {
+        let s = |k: &str| body[k].as_str().unwrap_or("").to_string();
+        let token = s("deviceToken");
+        if token.is_empty() {
+            return Err("bad_response".into());
+        }
+        Ok(Grant {
+            device_token: token,
+            family_id: s("familyId"),
+            user_id: s("userId"),
+            sync_epoch: s("syncEpoch"),
+            family_user_ids: body["familyUserIds"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        })
+    }
+}
+
+/// A connect interrupted by `foreign_data` waits here for the user's choice.
+fn pending_connect() -> &'static std::sync::Mutex<Option<(String, Grant)>> {
+    static PENDING: std::sync::OnceLock<std::sync::Mutex<Option<(String, Grant)>>> =
+        std::sync::OnceLock::new();
+    PENDING.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Shared tail of every connect path: token to the keyring, cloud settings
+/// in one transaction, host pairing artifacts wiped, client mode persisted.
+async fn finish_connect(
+    state: &AppState,
+    url: &str,
+    grant: &Grant,
+    reconcile: bool,
+) -> Result<(), String> {
+    crate::keystore::write(crate::keystore::DEVICE_TOKEN, grant.device_token.as_bytes())?;
+    let db = state.db.share();
+    let host_url = url.to_string();
+    let epoch = grant.sync_epoch.clone();
+    let family_id = grant.family_id.clone();
+    let user_id = grant.user_id.clone();
+    crate::blocking::run(move || {
+        db.write(|c| {
+            for (k, v) in [
+                ("host_url", host_url.as_str()),
+                ("sync_kind", "cloud"),
+                ("sync_epoch", epoch.as_str()),
+                ("last_seq", "0"),
+                ("current_user_id", user_id.as_str()),
+                ("cloud_family_id", family_id.as_str()),
+                ("cloud_ui", "1"),
+            ] {
+                repos::setting_set(c, k, v)?;
+            }
+            if reconcile {
+                repos::setting_set(c, "sync_reconcile", "1")?;
+            }
+            c.execute("DELETE FROM devices", [])?;
+            c.execute("DELETE FROM device_pair_codes", [])?;
+            c.execute("DELETE FROM sync_log", [])?;
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
+        db.set_mode(Mode::Client).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// How `connect` treats a local db that belongs to another family.
+pub enum JoinMode {
+    Auto,
+    /// First-attempt replace: skip the foreign_data pause. No command wires
+    /// this today — the UI flow continues an Auto attempt through
+    /// `connect_replace` instead (the one-time code is consumed at claim,
+    /// so a re-claim with this mode could never succeed after the fact).
+    #[allow(dead_code)]
+    ReplaceLocal,
+}
+
+/// Registers this device with the server and switches it to client mode.
+/// Err("foreign_data") when the local db belongs to another family and the
+/// mode is Auto — the grant then waits in `pending_connect` for
+/// `connect_replace`.
+pub async fn connect(
+    state: &AppState,
+    base_url: &str,
+    one_time: &str,
+    device_name: &str,
+    mode: JoinMode,
+) -> Result<(), String> {
+    let url = normalize_url(base_url)?;
+    let http = state.engine.http.clone();
+    let body = post_json(
+        &http,
+        &format!("{url}/api/v1/cloud/devices/claim"),
+        one_time,
+        &json!({
+            "name": device_name,
+            "platform": std::env::consts::OS,
+            "schemaVersion": SCHEMA_VERSION,
+        }),
+    )
+    .await?;
+    let grant = Grant::parse(&body)?;
+
+    let db = state.db.share();
+    let local_users: Vec<String> = crate::blocking::run(move || {
+        db.with_read_conn(|c| {
+            let mut st = c.prepare("SELECT id FROM users")?;
+            let ids = st
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<finance_storage::rusqlite::Result<Vec<_>>>()?;
+            Ok(ids)
+        })
+        .map_err(|e| e.to_string())
+    })
+    .await?;
+
+    if local_users.is_empty() {
+        return finish_connect(state, &url, &grant, false).await;
+    }
+    if local_users
+        .iter()
+        .any(|u| grant.family_user_ids.contains(u))
+    {
+        // Same family: load the server journal and reconcile local rows.
+        return finish_connect(state, &url, &grant, true).await;
+    }
+    if let JoinMode::Auto = mode {
+        *pending_connect().lock().unwrap_or_else(|e| e.into_inner()) = Some((url, grant));
+        return Err("foreign_data".into());
+    }
+    replace_and_connect(state, &url, &grant).await
+}
+
+/// Continues a connect that stopped with "foreign_data": backs up, wipes the
+/// replicated tables, connects into the server family.
+pub async fn connect_replace(state: &AppState) -> Result<(), String> {
+    let taken = pending_connect()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let Some((url, grant)) = taken else {
+        return Err("nothing_pending".into());
+    };
+    replace_and_connect(state, &url, &grant).await
+}
+
+/// Backup + reset_replicated + a fresh (non-reconcile) connect.
+async fn replace_and_connect(state: &AppState, url: &str, grant: &Grant) -> Result<(), String> {
+    let db = state.db.share();
+    crate::blocking::run(move || {
+        let dir = db.data_dir();
+        finance_storage::backup::create(&db, &dir).map_err(|e| e.to_string())?;
+        db.write(|c| finance_storage::db::reset_replicated(c))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await?;
+    finish_connect(state, url, grant, false).await
+}
+
+/// Onboarding: connect with an empty db, drain the journal, mark onboarding
+/// done. The app must relaunch afterwards — `db.mode` is read once at open.
+pub async fn join(
+    state: &AppState,
+    base_url: &str,
+    one_time: &str,
+    device_name: &str,
+) -> Result<(), String> {
+    let db = state.db.share();
+    crate::blocking::run(move || {
+        db.with_read_conn(|c| {
+            let users: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))?;
+            if users > 0 {
+                return Err(finance_storage::Error::Invalid("not_empty".into()));
+            }
+            Ok(())
+        })
+        .map_err(|e| {
+            if e.to_string().contains("not_empty") {
+                "not_empty".to_string()
+            } else {
+                e.to_string()
+            }
+        })
+    })
+    .await?;
+    connect(state, base_url, one_time, device_name, JoinMode::Auto).await?;
+    for _ in 0..50 {
+        match crate::sync::sync_once(state).await {
+            Ok(rep) if rep.has_more || rep.pulled > 0 || rep.pushed > 0 => continue,
+            Ok(_) => break,
+            Err(e) => return Err(format!("sync failed: {e}")),
+        }
+    }
+    let db = state.db.share();
+    crate::blocking::run(move || {
+        db.write(|c| repos::setting_set(c, "onboarding_done", "1"))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

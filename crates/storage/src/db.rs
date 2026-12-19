@@ -568,7 +568,7 @@ pub fn prune_noop_conflicts(conn: &Connection) -> Result<usize, Error> {
 /// True when `table` exists in this schema and carries an `id` column.
 /// Tables added by later migrations (shared_settings before v8) are skipped
 /// by journal rebuild/reset instead of failing.
-fn table_has_id(conn: &Connection, table: &str) -> Result<bool, Error> {
+pub fn table_has_id(conn: &Connection, table: &str) -> Result<bool, Error> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let names: Vec<String> = stmt
         .query_map([], |r| r.get::<_, String>(1))?

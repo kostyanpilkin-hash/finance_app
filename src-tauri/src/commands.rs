@@ -755,6 +755,41 @@ pub async fn cloud_upload(
     .await
 }
 
+/// Connect this device to a cloud family with a one-time code.
+#[tauri::command]
+pub async fn cloud_connect(
+    state: State<'_, AppState>,
+    url: String,
+    code: String,
+    device_name: String,
+) -> Result<(), String> {
+    crate::cloud::connect(
+        &state,
+        &url,
+        &code,
+        &device_name,
+        crate::cloud::JoinMode::Auto,
+    )
+    .await
+}
+
+/// Continues a `foreign_data` connect: the user chose to replace local data.
+#[tauri::command]
+pub async fn cloud_connect_replace(state: State<'_, AppState>) -> Result<(), String> {
+    crate::cloud::connect_replace(&state).await
+}
+
+/// Onboarding join: connect an empty db to the cloud family and drain it.
+#[tauri::command]
+pub async fn cloud_join(
+    state: State<'_, AppState>,
+    url: String,
+    code: String,
+    device_name: String,
+) -> Result<(), String> {
+    crate::cloud::join(&state, &url, &code, &device_name).await
+}
+
 /// Paired (non-revoked) devices with last-seen times — host settings page.
 #[tauri::command]
 pub async fn devices_list(state: State<'_, AppState>) -> Result<Value, String> {

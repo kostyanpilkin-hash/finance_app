@@ -269,10 +269,13 @@ fn client_cfg(state: &AppState) -> Result<(String, String), Error> {
         let token = kr
             .or(get("device_token").ok().flatten())
             .ok_or_else(|| Error::Other("no device_token".into()))?;
-        Ok((
-            get("host_url")?.ok_or_else(|| Error::Other("no host_url".into()))?,
-            token,
-        ))
+        let host = get("host_url")?.ok_or_else(|| Error::Other("no host_url".into()))?;
+        let host = if get("sync_kind")?.as_deref() == Some("cloud") {
+            crate::cloud::normalize_url(&host).map_err(|_| Error::Other("insecure_url".into()))?
+        } else {
+            host
+        };
+        Ok((host, token))
     })
 }
 
@@ -527,6 +530,11 @@ async fn sync_once_inner(state: &AppState) -> Result<SyncReport, SyncError> {
     if !resp.status().is_success() {
         return Err(SyncError::Http(resp.status().as_u16()));
     }
+    let epoch = resp
+        .headers()
+        .get("x-sync-epoch")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let body: Value = resp
         .json()
         .await
@@ -536,40 +544,22 @@ async fn sync_once_inner(state: &AppState) -> Result<SyncReport, SyncError> {
 
     let db = state.db.share();
     let body_c = body.clone();
-    crate::blocking::run(move || {
-        db.write(|c| {
-            for ch in body_c["changes"].as_array().unwrap_or(&vec![]) {
-                let entity = ch["entity"].as_str().unwrap_or("");
-                let Some(e) = finance_storage::Entity::parse(entity) else {
-                    continue;
-                };
-                let Some(row) = ch["row"].clone().as_object().cloned() else {
-                    continue;
-                };
-                // Remote rows arrive fully stamped; skip locally-dirty rows that are
-                // still queued (host will resolve via conflict on next push).
-                let dirty: i64 = c
-                    .query_row(
-                        &format!("SELECT local_dirty FROM {} WHERE id=?1", e.table()),
-                        [row["id"].as_str().unwrap_or("")],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
-                if dirty == 1 {
-                    continue;
-                }
-                dbm::write_row(c, e.table(), &Value::Object(row))?;
-            }
-            let max_seq = body_c["maxSeq"].as_i64().unwrap_or(last);
-            repos::setting_set(c, "last_seq", &max_seq.to_string())?;
-            // The host's unresolved list is authoritative.
-            mirror_conflicts(c, &body_c["conflicts"])?;
-            Ok(())
-        })
-        .map_err(|e| e.to_string())
+    let applied = crate::blocking::run(move || {
+        db.write(|c| apply_pull(c, &body_c, epoch.as_deref(), last))
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(SyncError::Other)?;
+
+    if matches!(applied, Applied::Restart) {
+        // The server's family was re-imported: the epoch switch is stored and
+        // the next round pulls everything from zero under reconcile.
+        return Ok(SyncReport {
+            pushed: ops.len(),
+            pulled: 0,
+            has_more: true,
+        });
+    }
 
     sync_attachments(state, http, &host, &token).await;
 
@@ -578,6 +568,121 @@ async fn sync_once_inner(state: &AppState) -> Result<SyncReport, SyncError> {
         pulled,
         has_more,
     })
+}
+
+/// Outcome of applying one pull page.
+pub(crate) enum Applied {
+    Done,
+    Restart,
+}
+
+/// Applies one pull response inside the caller's transaction.
+pub(crate) fn apply_pull(
+    c: &finance_storage::rusqlite::Connection,
+    body: &Value,
+    epoch: Option<&str>,
+    since: i64,
+) -> Result<Applied, Error> {
+    use finance_storage::rusqlite::OptionalExtension;
+
+    // 1. Epoch switch: the server's family was re-imported — every device
+    // restarts from zero and reconciles its rows against the fresh journal.
+    if let Some(e) = epoch {
+        let stored = repos::setting_get(c, "sync_epoch")?;
+        if stored.as_deref() != Some(e) {
+            repos::setting_set(c, "sync_epoch", e)?;
+            if stored.is_some() {
+                repos::setting_set(c, "last_seq", "0")?;
+                repos::setting_set(c, "sync_reconcile", "1")?;
+                c.execute("DROP TABLE IF EXISTS sync_seen", [])?;
+                return Ok(Applied::Restart);
+            }
+        }
+    }
+
+    // 2. While reconciling, every server row id is remembered so the final
+    // sweep can re-queue clean local rows the server never sent.
+    let reconcile = repos::setting_get(c, "sync_reconcile")?.as_deref() == Some("1");
+    if reconcile {
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS sync_seen (entity TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (entity, id)) WITHOUT ROWID",
+            [],
+        )?;
+    }
+
+    // 3. Page rows.
+    for ch in body["changes"].as_array().cloned().unwrap_or_default() {
+        let entity = ch["entity"].as_str().unwrap_or("");
+        let Some(e) = finance_storage::Entity::parse(entity) else {
+            continue;
+        };
+        let Some(row) = ch["row"].clone().as_object().cloned() else {
+            continue;
+        };
+        let id = row["id"].as_str().unwrap_or("").to_string();
+        // Remote rows arrive fully stamped; skip locally-dirty rows that are
+        // still queued (host will resolve via conflict on next push).
+        let local: Option<(i64, i64)> = c
+            .query_row(
+                &format!("SELECT local_dirty, version FROM {} WHERE id=?1", e.table()),
+                [id.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if local.map(|(d, _)| d) == Some(1) {
+            continue;
+        }
+        if reconcile {
+            c.execute(
+                "INSERT OR IGNORE INTO sync_seen (entity, id) VALUES (?1, ?2)",
+                finance_storage::rusqlite::params![entity, id],
+            )?;
+            let server_ver = row["version"].as_i64().unwrap_or(0);
+            if let Some((_, local_ver)) = local {
+                if server_ver < local_ver {
+                    dbm::enqueue_existing(c, e, &id, Some(server_ver))?;
+                    continue;
+                }
+            }
+        }
+        dbm::write_row(c, e.table(), &Value::Object(row))?;
+    }
+
+    // 4. Journal position and the host's authoritative conflict list.
+    let max_seq = body["maxSeq"].as_i64().unwrap_or(since);
+    repos::setting_set(c, "last_seq", &max_seq.to_string())?;
+    mirror_conflicts(c, &body["conflicts"])?;
+
+    // 5. Last page of the reconcile: clean local rows the server never
+    // mentioned are re-queued for push as-is (rates and the audit log flow
+    // on their own and are not re-sent).
+    if reconcile && !body["hasMore"].as_bool().unwrap_or(false) {
+        for e in finance_storage::Entity::all().iter().copied() {
+            if matches!(
+                e,
+                finance_storage::Entity::AuditLog | finance_storage::Entity::ExchangeRates
+            ) {
+                continue;
+            }
+            if !dbm::table_has_id(c, e.table())? {
+                continue;
+            }
+            let ids: Vec<String> = c
+                .prepare(&format!(
+                    "SELECT id FROM {} WHERE local_dirty = 0 AND id NOT IN (SELECT id FROM sync_seen WHERE entity = ?1)",
+                    e.table()
+                ))?
+                .query_map([e.table()], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            for id in ids {
+                dbm::enqueue_existing(c, e, &id, None)?;
+            }
+        }
+        c.execute("DROP TABLE sync_seen", [])?;
+        c.execute("DELETE FROM settings WHERE key = 'sync_reconcile'", [])?;
+    }
+
+    Ok(Applied::Done)
 }
 
 /// The host's unresolved list is authoritative: upsert what it reports,
@@ -979,13 +1084,18 @@ pub fn sync_status(db: &dbm::Db) -> Value {
         let devices: i64 = c.query_row("SELECT COUNT(*) FROM devices WHERE revoked_at IS NULL", [], |r| r.get(0)).unwrap_or(0);
         let last_sync_at = repos::setting_get(c, "last_sync_at")?;
         let last_error = LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        Ok(json!({"mode": db.mode().as_str(), "hostUrl": host, "lastSeq": seq, "pendingOps": pending, "pairedDevices": devices, "conflicts": unresolved, "lastError": last_error, "deviceId": db.device_id.as_str(), "lastSyncAt": last_sync_at}))
+        let kind = if repos::setting_get(c, "sync_kind")?.as_deref() == Some("cloud") {
+            "cloud"
+        } else {
+            "lan"
+        };
+        let reconcile = repos::setting_get(c, "sync_reconcile")?.as_deref() == Some("1");
+        Ok(json!({"mode": db.mode().as_str(), "kind": kind, "reconcile": reconcile, "hostUrl": host, "lastSeq": seq, "pendingOps": pending, "pairedDevices": devices, "conflicts": unresolved, "lastError": last_error, "deviceId": db.device_id.as_str(), "lastSyncAt": last_sync_at}))
     }).unwrap_or(json!({}))
 }
 
-/// Where this device syncs to. Today only the LAN host; a remote/cloud
-/// server would become another variant with its own transport — that is the
-/// seam reserved for "sync from server" later.
+/// Where this device syncs to. The LAN host and the cloud server share the
+/// same transport, so one variant covers both.
 enum SyncTarget {
     LanHost,
 }
@@ -1342,6 +1452,178 @@ mod tests {
         assert!(!resolved("c-kept") && dirty("a1") == 1); // open, dirty untouched
         assert!(resolved("c-gone") && dirty("a2") == 0); // resolved, dirty released
         assert!(resolved("c-dirty") && dirty("a3") == 1); // resolved, outbox keeps dirty
+    }
+
+    // ---- apply_pull: epoch switch and reconcile (pure, conn-level) ----
+
+    fn pull_db() -> dbm::Db {
+        dbm::Db::open_memory(Some(&[9u8; 32])).unwrap()
+    }
+
+    /// Server-shaped camelCase row of the pull page.
+    fn account_row(id: &str, name: &str, version: i64) -> Value {
+        json!({
+            "id": id, "name": name, "kind": "cash", "currency": "BYN",
+            "color": "#059669", "includeInTotal": 1, "archived": 0, "sort": 0,
+            "version": version, "createdAt": "2026-01-01T00:00:00", "updatedAt": "2026-01-01T00:00:00",
+            "updatedByDevice": "srv", "deletedAt": null, "seq": 1, "localDirty": 0
+        })
+    }
+
+    fn add_account(c: &finance_storage::rusqlite::Connection, id: &str, version: i64, dirty: i64) {
+        c.execute(
+            "INSERT INTO accounts (id, name, currency, created_at, updated_at, version, local_dirty)
+             VALUES (?1, ?2, 'BYN', '2026-01-01T00:00:00', '2026-01-01T00:00:00', ?3, ?4)",
+            finance_storage::rusqlite::params![id, format!("local-{id}"), version, dirty],
+        )
+        .unwrap();
+    }
+
+    fn pull_page(rows: Vec<Value>, max_seq: i64, has_more: bool) -> Value {
+        let changes: Vec<Value> = rows
+            .into_iter()
+            .map(|r| {
+                json!({"seq": 1, "entity": "accounts", "id": r["id"], "op": "upsert", "row": r})
+            })
+            .collect();
+        json!({"changes": changes, "conflicts": [], "maxSeq": max_seq, "hasMore": has_more})
+    }
+
+    fn table_exists(c: &finance_storage::rusqlite::Connection, name: &str) -> bool {
+        c.query_row::<i64, _, _>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+            [name],
+            |r| r.get(0),
+        )
+        .unwrap()
+            == 1
+    }
+
+    #[test]
+    fn epoch_change_restarts_from_zero_with_reconcile() {
+        let db = pull_db();
+        db.write(|c| {
+            repos::setting_set(c, "sync_epoch", "e1")?;
+            repos::setting_set(c, "last_seq", "40")?;
+            let body = pull_page(vec![account_row("a1", "srv-a1", 2)], 44, false);
+            let r = apply_pull(c, &body, Some("e2"), 40)?;
+            assert!(matches!(r, Applied::Restart));
+            assert_eq!(repos::setting_get(c, "sync_epoch")?.as_deref(), Some("e2"));
+            assert_eq!(repos::setting_get(c, "last_seq")?.as_deref(), Some("0"));
+            assert_eq!(
+                repos::setting_get(c, "sync_reconcile")?.as_deref(),
+                Some("1")
+            );
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+            assert_eq!(n, 0, "page rows not written on restart");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn first_epoch_is_just_stored() {
+        let db = pull_db();
+        db.write(|c| {
+            let body = pull_page(vec![account_row("a1", "srv-a1", 2)], 44, false);
+            let r = apply_pull(c, &body, Some("e1"), 40)?;
+            assert!(matches!(r, Applied::Done));
+            assert_eq!(repos::setting_get(c, "sync_epoch")?.as_deref(), Some("e1"));
+            assert_eq!(repos::setting_get(c, "last_seq")?.as_deref(), Some("44"));
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+            assert_eq!(n, 1, "page applied normally");
+            assert_eq!(repos::setting_get(c, "sync_reconcile")?, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn lan_host_without_epoch_header_changes_nothing() {
+        let db = pull_db();
+        db.write(|c| {
+            let body = pull_page(vec![account_row("a1", "srv-a1", 2)], 7, false);
+            let r = apply_pull(c, &body, None, 3)?;
+            assert!(matches!(r, Applied::Done));
+            assert_eq!(repos::setting_get(c, "sync_epoch")?, None);
+            assert_eq!(repos::setting_get(c, "last_seq")?.as_deref(), Some("7"));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn reconcile_keeps_newer_local_and_pushes_missing() {
+        let db = pull_db();
+        db.write(|c| {
+            repos::setting_set(c, "sync_epoch", "e2")?;
+            repos::setting_set(c, "sync_reconcile", "1")?;
+            add_account(c, "a", 5, 0);
+            add_account(c, "b", 2, 0);
+            add_account(c, "c", 1, 0);
+            let body = pull_page(
+                vec![account_row("a", "srv-a", 3), account_row("b", "srv-b", 4)],
+                10,
+                false,
+            );
+            let r = apply_pull(c, &body, Some("e2"), 0)?;
+            assert!(matches!(r, Applied::Done));
+
+            // A: local newer — untouched, queued with the server base version.
+            let (av, an): (i64, String) =
+                c.query_row("SELECT version, name FROM accounts WHERE id='a'", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            assert_eq!((av, an.as_str()), (5, "local-a"));
+            let base: Option<i64> = c.query_row(
+                "SELECT base_version FROM outbox WHERE entity_id='a'",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(base, Some(3));
+
+            // B: server newer — overwritten.
+            let (bv, bn): (i64, String) =
+                c.query_row("SELECT version, name FROM accounts WHERE id='b'", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            assert_eq!((bv, bn.as_str()), (4, "srv-b"));
+
+            // C: missing on the server — queued without a base version.
+            let base_c: Option<i64> = c.query_row(
+                "SELECT base_version FROM outbox WHERE entity_id='c'",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(base_c, None);
+
+            assert!(!table_exists(c, "sync_seen"), "sweep drops sync_seen");
+            assert_eq!(repos::setting_get(c, "sync_reconcile")?, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn reconcile_waits_for_last_page() {
+        let db = pull_db();
+        db.write(|c| {
+            repos::setting_set(c, "sync_epoch", "e2")?;
+            repos::setting_set(c, "sync_reconcile", "1")?;
+            add_account(c, "c", 1, 0);
+            let body = pull_page(vec![account_row("a", "srv-a", 3)], 10, true);
+            let r = apply_pull(c, &body, Some("e2"), 0)?;
+            assert!(matches!(r, Applied::Done));
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get(0))?;
+            assert_eq!(n, 0, "nothing re-queued before the last page");
+            assert!(table_exists(c, "sync_seen"), "sync_seen survives paging");
+            assert_eq!(
+                repos::setting_get(c, "sync_reconcile")?.as_deref(),
+                Some("1")
+            );
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
