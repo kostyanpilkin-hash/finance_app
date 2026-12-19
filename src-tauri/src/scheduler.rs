@@ -32,7 +32,10 @@ pub fn start_notifications(app: AppHandle) {
         tokio::time::sleep(Duration::from_secs(15)).await;
         loop {
             if let Some(state) = app.try_state::<AppState>() {
-                crate::bot::notify_tick(&state).await;
+                // Cloud families are notified by the server bot instead.
+                if !crate::cloud::is_cloud(&state.db) {
+                    crate::bot::notify_tick(&state).await;
+                }
             }
             tokio::time::sleep(Duration::from_secs(60)).await;
         }

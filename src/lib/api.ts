@@ -138,7 +138,8 @@ export const api = {
     invoke<void>("conflict_resolve", { conflictId, winner }),
   syncStatus: () =>
     invoke<{
-      mode: string; hostUrl?: string; lastSeq?: string; pendingOps: number; pairedDevices: number;
+      mode: string; kind: "lan" | "cloud"; reconcile: boolean;
+      hostUrl?: string; lastSeq?: string; pendingOps: number; pairedDevices: number;
       lastError?: { code: string; hostSchema?: number; clientSchema?: number; message?: string } | null;
       deviceId?: string; lastSyncAt?: string | null;
     }>("sync_status"),
@@ -153,4 +154,22 @@ export const api = {
   dbStatus: () => invoke<"ready" | "locked" | "error">("db_status"),
   startupError: () => invoke<{ message: string; dataDir: string } | null>("startup_error"),
   unlockDb: (recovery: string) => invoke<void>("unlock_db", { recovery }),
+  cloudStatus: () =>
+    invoke<{
+      kind: "lan" | "cloud"; url?: string | null; defaultUrl?: string;
+      familyId?: string | null; email?: string | null; mode: string;
+    }>("cloud_status"),
+  cloudUpload: (url: string, code: string, deviceName: string, carryTelegram: boolean) =>
+    invoke<void>("cloud_upload", { url, code, deviceName, carryTelegram }),
+  cloudConnect: (url: string, code: string, deviceName: string) =>
+    invoke<void>("cloud_connect", { url, code, deviceName }),
+  cloudConnectReplace: () => invoke<void>("cloud_connect_replace"),
+  cloudJoin: (url: string, code: string, deviceName: string) =>
+    invoke<void>("cloud_join", { url, code, deviceName }),
+  cloudTgLinkCode: () =>
+    invoke<{ code: string; deepLink: string; botUsername: string; expiresAt: string }>("cloud_tg_link_code"),
+  cloudTgStatus: () => invoke<{ linked: boolean; botUsername?: string }>("cloud_tg_status"),
+  cloudTgUnlink: () => invoke<void>("cloud_tg_unlink"),
+  cloudSettingsGet: () => invoke<Record<string, string>>("cloud_settings_get"),
+  cloudSettingSet: (key: string, value: string) => invoke<void>("cloud_setting_set", { key, value }),
 };

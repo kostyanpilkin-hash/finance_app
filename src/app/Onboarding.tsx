@@ -6,6 +6,8 @@ import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import { WHATSNEW_SEEN_KEY } from "@/lib/whatsnew";
 import { pairErrorText } from "@/lib/syncError";
+import { cloudErrorText, cloudUiEnabled } from "@/lib/cloudError";
+import { useSettings } from "@/lib/queries";
 import { LANGUAGES } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -13,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 
-type Step = "language" | "mode" | "join" | "users" | "accounts" | "key";
+type Step = "language" | "mode" | "join" | "cloudjoin" | "users" | "accounts" | "key";
 
 export function Onboarding() {
   const { t } = useTranslation();
@@ -66,6 +68,16 @@ export function Onboarding() {
     },
   });
 
+  const dbSettings = useSettings();
+  const cloudJoin = useMutation({
+    mutationFn: () => api.cloudJoin(hostUrl.trim(), joinCode.trim(), deviceName.trim() || "device"),
+    onSuccess: async () => {
+      await markSeen();
+      await new Promise((r) => setTimeout(r, 1200));
+      await relaunch();
+    },
+  });
+
   const toggle = (kind: string) =>
     setStarter((s) => (s.includes(kind) ? s.filter((k) => k !== kind) : [...s, kind]));
 
@@ -106,6 +118,18 @@ export function Onboarding() {
               <div className="font-medium">{t("onboarding.modeJoin")}</div>
               <div className="text-xs text-muted-foreground">{t("onboarding.modeJoinHint")}</div>
             </button>
+            {cloudUiEnabled(dbSettings.data) && (
+              <button
+                className="mt-2 w-full rounded-lg border border-border p-3 text-left hover:border-primary"
+                onClick={() => {
+                  setHostUrl("");
+                  setStep("cloudjoin");
+                }}
+              >
+                <div className="font-medium">{t("onboarding.modeCloud")}</div>
+                <div className="text-xs text-muted-foreground">{t("onboarding.modeCloudHint")}</div>
+              </button>
+            )}
             <Button className="mt-6 w-full" variant="outline" onClick={() => setStep("language")}>
               {t("onboarding.back")}
             </Button>
@@ -172,6 +196,56 @@ export function Onboarding() {
             {join.isError && (
               <p className="mt-2 text-sm text-destructive">
                 {pairErrorText(t, String(join.error))}
+              </p>
+            )}
+          </div>
+        )}
+
+        {step === "cloudjoin" && (
+          <div>
+            <h2 className="mb-1 font-medium">{t("onboarding.cloudTitle")}</h2>
+            <p className="mb-3 text-sm text-muted-foreground">{t("onboarding.cloudHint")}</p>
+            <Field label={t("cloud.serverUrl")} className="mb-2">
+              <Input
+                className="w-full"
+                placeholder="https://"
+                value={hostUrl}
+                onChange={(e) => setHostUrl(e.target.value)}
+              />
+            </Field>
+            <div className="mb-4 flex gap-2">
+              <Field label={t("onboarding.joinCode")} className="w-28">
+                <Input
+                  className="tracking-widest"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                />
+              </Field>
+              <Field label={t("onboarding.joinName")} className="flex-1">
+                <Input
+                  value={deviceName}
+                  onChange={(e) => setDeviceName(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setStep("mode")}>{t("onboarding.back")}</Button>
+              <Button
+                className="flex-1"
+                disabled={!hostUrl.includes(":") || !joinCode.trim() || cloudJoin.isPending || cloudJoin.isSuccess}
+                onClick={() => cloudJoin.mutate()}
+              >
+                {cloudJoin.isSuccess
+                  ? t("onboarding.joinDone")
+                  : cloudJoin.isPending
+                    ? t("onboarding.joinWorking")
+                    : t("onboarding.joinBtn")}
+              </Button>
+            </div>
+            {cloudJoin.isPending && <p className="mt-2 text-sm text-muted-foreground">{t("pairing.waiting")}</p>}
+            {cloudJoin.isError && (
+              <p className="mt-2 text-sm text-destructive">
+                {cloudErrorText(t, String(cloudJoin.error))}
               </p>
             )}
           </div>

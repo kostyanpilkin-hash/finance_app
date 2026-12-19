@@ -260,7 +260,7 @@ pub fn start_client(app: AppHandle) {
     });
 }
 
-fn client_cfg(state: &AppState) -> Result<(String, String), Error> {
+pub(crate) fn client_cfg(state: &AppState) -> Result<(String, String), Error> {
     // Keyring first; a pre-keyring settings row is the fallback until the
     // startup migration moves it over. Keyring read stays outside the db lock.
     let kr = crate::keystore::read_string(crate::keystore::DEVICE_TOKEN);

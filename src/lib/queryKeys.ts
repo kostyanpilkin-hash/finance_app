@@ -22,12 +22,16 @@ export const qk = {
   conflicts: ["conflicts"] as const,
   devices: ["devices"] as const,
   tgStatus: ["tg-status"] as const,
+  cloudStatus: ["cloud-status"] as const,
+  cloudTg: ["cloud-tg"] as const,
+  cloudSettings: ["cloud-settings"] as const,
   attachmentPath: (sha: string | undefined) => ["attachment-path", sha] as const,
 };
 
 /** Keys that must NOT refetch on "data-changed" (slow or unrelated to the db). */
 export const NON_DATA_ROOTS = new Set([
   "db-status", "app-info", "autostart", "discover-hosts", "recovery-key", "host-addresses", "startup-error", "attachment-path",
+  "cloud-status", "cloud-tg",
 ]);
 
 /** Everything a money movement can affect. */

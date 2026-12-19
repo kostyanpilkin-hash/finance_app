@@ -790,6 +790,67 @@ pub async fn cloud_join(
     crate::cloud::join(&state, &url, &code, &device_name).await
 }
 
+/// One-time Telegram linking code issued by the cloud bot.
+#[tauri::command]
+pub async fn cloud_tg_link_code(state: State<'_, AppState>) -> Result<Value, String> {
+    let db = state.db.share();
+    let lang = run(move || {
+        db.with_read_conn(|c| repos::setting_get(c, "language"))
+            .map_err(|e| e.to_string())
+    })
+    .await?
+    .unwrap_or_else(|| "ru".into());
+    crate::cloud::call(
+        &state,
+        reqwest::Method::POST,
+        "/api/v1/cloud/tg/link-code",
+        Some(json!({"lang": lang})),
+    )
+    .await
+}
+
+/// Whether this user's Telegram chat is linked on the server.
+#[tauri::command]
+pub async fn cloud_tg_status(state: State<'_, AppState>) -> Result<Value, String> {
+    crate::cloud::call(&state, reqwest::Method::GET, "/api/v1/cloud/tg/link", None).await
+}
+
+/// Unlink this user's Telegram chat on the server.
+#[tauri::command]
+pub async fn cloud_tg_unlink(state: State<'_, AppState>) -> Result<(), String> {
+    crate::cloud::call(
+        &state,
+        reqwest::Method::DELETE,
+        "/api/v1/cloud/tg/link",
+        None,
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Shared family settings stored on the server (whitelisted keys).
+#[tauri::command]
+pub async fn cloud_settings_get(state: State<'_, AppState>) -> Result<Value, String> {
+    crate::cloud::call(&state, reqwest::Method::GET, "/api/v1/cloud/settings", None).await
+}
+
+/// Write one shared family setting on the server.
+#[tauri::command]
+pub async fn cloud_setting_set(
+    state: State<'_, AppState>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    crate::cloud::call(
+        &state,
+        reqwest::Method::PUT,
+        "/api/v1/cloud/settings",
+        Some(json!({"key": key, "value": value})),
+    )
+    .await
+    .map(|_| ())
+}
+
 /// Paired (non-revoked) devices with last-seen times — host settings page.
 #[tauri::command]
 pub async fn devices_list(state: State<'_, AppState>) -> Result<Value, String> {

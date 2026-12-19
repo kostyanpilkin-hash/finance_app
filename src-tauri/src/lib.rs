@@ -91,6 +91,11 @@ pub fn run() {
             commands::cloud_connect,
             commands::cloud_connect_replace,
             commands::cloud_join,
+            commands::cloud_tg_link_code,
+            commands::cloud_tg_status,
+            commands::cloud_tg_unlink,
+            commands::cloud_settings_get,
+            commands::cloud_setting_set,
             commands::sync_now,
             commands::devices_list,
             commands::discover_hosts,
@@ -132,9 +137,21 @@ pub fn run() {
             tray::create(app.handle())?;
             scheduler::start(app.handle().clone());
             scheduler::start_notifications(app.handle().clone());
-            bot::start_polling(app.handle().clone());
+            // Cloud clients run no local bot: the server polls Telegram for
+            // the whole family and delivers notifications itself.
+            if !cloud::is_cloud(&app.state::<state::AppState>().db) {
+                bot::start_polling(app.handle().clone());
+            }
             sync::start_host(app.handle());
             sync::start_client(app.handle().clone());
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(state) = handle.try_state::<state::AppState>() {
+                        cloud::refresh_canonical_url(&state).await;
+                    }
+                });
+            }
             watch::start(app.handle().clone());
             if std::env::args().any(|a| a == "--minimized") {
                 if let Some(w) = app.get_webview_window("main") {

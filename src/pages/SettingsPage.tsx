@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
   Check,
+  Cloud,
   Coins,
   Database,
   Info,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { LANGUAGES } from "@/i18n";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
@@ -26,6 +28,9 @@ import { Section } from "./settings/Section";
 import { DashboardCharts, DisplayCurrency, RatesSection } from "./settings/RatesSection";
 import { BotNotifySection, TgSection } from "./settings/BotSection";
 import { SyncSection } from "./settings/SyncSection";
+import { CloudSection } from "./settings/CloudSection";
+import { cloudUiEnabled } from "@/lib/cloudError";
+import { useSettings } from "@/lib/queries";
 import { BackupSection, SecuritySection, UpdateCheckButton } from "./settings/SecuritySection";
 
 const SECTIONS = [
@@ -45,8 +50,17 @@ export function SettingsPage() {
   const { t } = useTranslation();
   const { theme, language, setTheme, setLanguage } = useSettingsStore();
   const queryClient = useQueryClient();
-  const [section, setSection] = useState<SettingsSectionId>("general");
+  const [section, setSection] = useState<SettingsSectionId | "cloud">("general");
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const dbSettings = useSettings();
+  // Hidden cloud section: after "devices", only when the flag is on.
+  const sections: { id: SettingsSectionId | "cloud"; icon: LucideIcon }[] = [];
+  for (const s of SECTIONS) {
+    sections.push(s);
+    if (s.id === "devices" && cloudUiEnabled(dbSettings.data)) {
+      sections.push({ id: "cloud", icon: Cloud });
+    }
+  }
 
   const info = useQuery({ queryKey: qk.appInfo, queryFn: api.appInfo });
   const autostart = useQuery({ queryKey: ["autostart"], queryFn: isEnabled });
@@ -62,7 +76,7 @@ export function SettingsPage() {
       <h2 className="font-display text-2xl font-semibold tracking-tight">{t("nav.settings")}</h2>
       <div className="mt-5 flex items-start gap-6">
         <nav className="flex w-52 shrink-0 flex-col gap-1">
-          {SECTIONS.map(({ id, icon: Icon }) => (
+          {sections.map(({ id, icon: Icon }) => (
             <Button
               key={id}
               size="sm"
@@ -161,6 +175,12 @@ export function SettingsPage() {
           {section === "devices" && (
             <Section title={t("settings.devices")}>
               <SyncSection />
+            </Section>
+          )}
+
+          {section === "cloud" && (
+            <Section title={t("settings.sections.cloud")}>
+              <CloudSection />
             </Section>
           )}
 

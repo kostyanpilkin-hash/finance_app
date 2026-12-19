@@ -10,13 +10,78 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RichSelect } from "@/components/ui/rich-select";
 import { Field } from "@/components/ui/field";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useLocalSettings } from "./useLocalSettings";
+
+/** Server-side bot settings mirror useLocalSettings but through the cloud API. */
+function useCloudSettings(enabled: boolean) {
+  const qc = useQueryClient();
+  const settings = useQuery({ queryKey: qk.cloudSettings, queryFn: api.cloudSettingsGet, enabled });
+  const set = useMutation({
+    mutationFn: ({ key, value }: { key: string; value: string }) => api.cloudSettingSet(key, value),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.cloudSettings }),
+  });
+  const get = (key: string, fallback: string) => settings.data?.[key] || fallback;
+  return { get, set: (key: string, value: string) => set.mutate({ key, value }) };
+}
+
+/** Telegram linking for cloud families: the server runs the family bot, so
+ * there is no token field — a one-time code deep-links the user's chat. */
+function CloudTgSection() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const status = useQuery({ queryKey: qk.cloudTg, queryFn: api.cloudTgStatus, refetchInterval: 15000 });
+  const linkCode = useMutation({ mutationFn: api.cloudTgLinkCode });
+  const unlink = useMutation({
+    mutationFn: api.cloudTgUnlink,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.cloudTg }),
+  });
+  const s = status.data;
+  return (
+    <div className="space-y-3 text-sm">
+      {s?.linked ? (
+        <div className="flex items-center gap-3">
+          <span className="text-income">{t("ui.tgLinked")}</span>
+          {s.botUsername && <span className="text-muted-foreground">@{s.botUsername}</span>}
+          <Button size="sm" variant="outline" loading={unlink.isPending} onClick={() => unlink.mutate()}>
+            {t("cloud.tgUnlink")}
+          </Button>
+        </div>
+      ) : linkCode.data ? (
+        <div className="space-y-2">
+          <div className="flex items-center gap-3">
+            <code className="rounded bg-muted px-3 py-1.5 text-2xl font-semibold tracking-widest">
+              {linkCode.data.code}
+            </code>
+            <Button size="sm" variant="outline" onClick={() => void openUrl(linkCode.data.deepLink)}>
+              {t("cloud.tgOpenBot")}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("cloud.tgLinkHint")}</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Button size="sm" loading={linkCode.isPending} onClick={() => linkCode.mutate()}>
+            {t("cloud.tgLink")}
+          </Button>
+          {linkCode.isError && <p className="text-xs text-destructive">{String(linkCode.error)}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function TgSection() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
+  const sync = useQuery({ queryKey: qk.syncStatus, queryFn: api.syncStatus });
   const [token, setToken] = useState("");
-  const status = useQuery({ queryKey: qk.tgStatus, queryFn: api.tgStatus, refetchInterval: 15000 });
+  const status = useQuery({
+    queryKey: qk.tgStatus,
+    queryFn: api.tgStatus,
+    refetchInterval: 15000,
+    enabled: sync.data?.kind !== "cloud",
+  });
   const users = useUsers();
   const [code, setCode] = useState<Record<string, string>>({});
   const connect = useMutation({
@@ -34,6 +99,9 @@ export function TgSection() {
   const s = status.data;
   const stamp = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(i18n.language) : "—");
   const health = s?.health ?? "stopped";
+  if (sync.data?.kind === "cloud") {
+    return <CloudTgSection />;
+  }
   return (
     <div className="space-y-3 text-sm">
       {s?.enabled && (
@@ -97,7 +165,13 @@ export function TgSection() {
 
 export function BotNotifySection() {
   const { t } = useTranslation();
-  const { get, set } = useLocalSettings();
+  const sync = useQuery({ queryKey: qk.syncStatus, queryFn: api.syncStatus });
+  const local = useLocalSettings();
+  const cloudMode = sync.data?.kind === "cloud";
+  const cloud = useCloudSettings(cloudMode);
+  // Both hooks run unconditionally (rules of hooks); the mode picks one.
+  const get = cloudMode ? cloud.get : local.get;
+  const set = cloudMode ? cloud.set : local.set;
   const input = "inline-block w-40";
   const toggle = (key: string, fallback: string, label: string) => (
     <Checkbox className="min-w-52 font-medium" checked={get(key, fallback) === "1"} label={label}

@@ -567,6 +567,94 @@ pub async fn join(
     .await
 }
 
+// ---------- live cloud session helpers ----------
+
+/// True when this device syncs with the cloud server.
+pub fn is_cloud(db: &finance_storage::db::Db) -> bool {
+    if !db.is_client() {
+        return false;
+    }
+    db.with_read_conn(|c| repos::setting_get(c, "sync_kind"))
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("cloud")
+}
+
+/// Authorised JSON call to the server with this device's token.
+/// Err = short error code; tokens/URLs never reach the error strings.
+pub(crate) async fn call(
+    state: &AppState,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let (host, token) = crate::sync::client_cfg(state).map_err(|e| e.to_string())?;
+    let http = state.engine.http.clone();
+    let mut req = http
+        .request(method, format!("{host}{path}"))
+        .bearer_auth(token)
+        .timeout(std::time::Duration::from_secs(20));
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req.send().await.map_err(|e| {
+        crate::applog::append("sync.log", &format!("cloud call: {}", e.without_url()));
+        "host_unreachable".to_string()
+    })?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if !status.is_success() {
+        let code = body["error"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("http_{}", status.as_u16()));
+        return Err(code);
+    }
+    Ok(body)
+}
+
+/// Follows the server's canonicalUrl (IP → domain); best effort, never
+/// fails the caller.
+pub async fn refresh_canonical_url(state: &AppState) {
+    if !is_cloud(&state.db) {
+        return;
+    }
+    let Ok((host, _)) = crate::sync::client_cfg(state) else {
+        return;
+    };
+    let http = state.engine.http.clone();
+    let hello = http
+        .get(format!("{host}/api/v1/hello"))
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await;
+    let canonical = match hello {
+        Ok(resp) => resp
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|v| v["canonicalUrl"].as_str().map(str::to_string)),
+        Err(_) => None,
+    };
+    let Some(canonical) = canonical else { return };
+    let Ok(canonical) = normalize_url(&canonical) else {
+        return;
+    };
+    if canonical == host {
+        return;
+    }
+    let db = state.db.share();
+    let _ = crate::blocking::run(move || {
+        db.write(|c| repos::setting_set(c, "host_url", &canonical))
+            .map_err(|e| e.to_string())?;
+        crate::applog::append("sync.log", "cloud: canonical url updated");
+        Ok(())
+    })
+    .await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
