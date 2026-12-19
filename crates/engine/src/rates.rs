@@ -7,12 +7,10 @@ use serde_json::{json, Value};
 
 use crate::{blocking::run, Engine};
 
-/// Fetches NBRB rates for account currencies plus USD/EUR (used by the UI,
-/// scheduler and bot). Currencies are fetched in parallel on the shared client;
-/// unknown ones are skipped.
-pub async fn refresh(state: &Engine) -> Result<Value, String> {
+/// Account currencies of this db plus USD, EUR, RUB.
+pub async fn currencies(state: &Engine) -> Result<Vec<String>, String> {
     let db = state.db.share();
-    let currencies: Vec<String> = run(move || {
+    run(move || {
         db.with_read_conn(|c| {
             let mut stmt = c.prepare_cached(
                 "SELECT DISTINCT currency FROM accounts WHERE deleted_at IS NULL",
@@ -29,11 +27,17 @@ pub async fn refresh(state: &Engine) -> Result<Value, String> {
         })
         .map_err(|e| e.to_string())
     })
-    .await?;
+    .await
+}
 
-    let http = state.http.clone();
+/// One NBRB request per currency, in parallel; failures are skipped.
+/// Each entry is (currency, per-unit scaled, date).
+pub async fn fetch_latest(
+    http: &reqwest::Client,
+    currencies: &[String],
+) -> Vec<(String, i64, String)> {
     let mut fetches = Vec::new();
-    for cur in &currencies {
+    for cur in currencies {
         let cur = cur.clone();
         let http = http.clone();
         fetches.push(tokio::spawn(async move {
@@ -55,17 +59,20 @@ pub async fn refresh(state: &Engine) -> Result<Value, String> {
             ))
         }));
     }
-
-    let mut updated = Vec::<String>::new();
-    let mut fetched = Vec::<(String, i64, String)>::new();
+    let mut fetched = Vec::new();
     for f in fetches {
         if let Ok(Ok(v)) = f.await {
             fetched.push(v);
         }
     }
+    fetched
+}
+
+/// Stores fetched rates in one transaction.
+pub async fn store(state: &Engine, fetched: &[(String, i64, String)]) -> Result<(), String> {
     // Writes still serialize on the single write conn.
     let db = state.db.share();
-    let fetched2 = fetched.clone();
+    let fetched2 = fetched.to_vec();
     run(move || {
         db.write(|c| {
             for (cur, scaled, date) in &fetched2 {
@@ -75,8 +82,17 @@ pub async fn refresh(state: &Engine) -> Result<Value, String> {
         })
         .map_err(|e| e.to_string())
     })
-    .await?;
-    updated.extend(fetched.iter().map(|f| f.0.clone()));
+    .await
+}
+
+/// Fetches NBRB rates for account currencies plus USD/EUR (used by the UI,
+/// scheduler and bot). Currencies are fetched in parallel on the shared client;
+/// unknown ones are skipped.
+pub async fn refresh(state: &Engine) -> Result<Value, String> {
+    let currencies = currencies(state).await?;
+    let fetched = fetch_latest(&state.http, &currencies).await;
+    store(state, &fetched).await?;
+    let updated: Vec<String> = fetched.iter().map(|f| f.0.clone()).collect();
     let fetched_set: std::collections::HashSet<&String> = fetched.iter().map(|f| &f.0).collect();
     let skipped: Vec<String> = currencies
         .iter()
@@ -136,4 +152,23 @@ pub async fn ensure(state: &Engine, currency: &str, date: &str) -> Result<(), St
             .map_err(|e| e.to_string())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_writes_rates_without_network() {
+        let e = crate::Engine {
+            db: finance_storage::db::Db::open_memory(Some(&[7; 32])).unwrap(),
+            http: reqwest::Client::new(),
+        };
+        crate::block_on(store(&e, &[("USD".into(), 3_250_000, "2026-12-01".into())])).unwrap();
+        let latest =
+            e.db.with_read_conn(finance_storage::repos::rates_latest)
+                .unwrap();
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest[0]["currency"], "USD");
+    }
 }
