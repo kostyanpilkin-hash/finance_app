@@ -11,7 +11,7 @@ use super::*;
 /// Notifications older than this (e.g. after the host was off) are not sent.
 const CATCH_UP_HOURS: i64 = 12;
 
-fn setting(state: &AppState, key: &str, default: &str) -> String {
+fn setting(state: &Engine, key: &str, default: &str) -> String {
     state
         .db
         .with_read_conn(|c| repos::setting_get(c, key))
@@ -72,11 +72,14 @@ struct Job {
 }
 
 /// Called every minute by the scheduler.
-pub async fn tick(state: &AppState) {
-    let Some(token) = read_token() else {
-        return;
-    };
-    let now = chrono::Local::now().naive_local();
+pub async fn tick(state: &Engine, tg: &super::Tg) {
+    super::ZONE
+        .scope(state.db.zone, tick_inner(state, tg))
+        .await
+}
+
+async fn tick_inner(state: &Engine, tg: &super::Tg) {
+    let now = state.db.zone.now();
     if setting(state, "bot_quiet_enabled", "0") == "1" {
         if let (Some(from), Some(to)) = (
             hm(&setting(state, "bot_quiet_from", "23:30")),
@@ -87,10 +90,6 @@ pub async fn tick(state: &AppState) {
             }
         }
     }
-    let tg = Tg {
-        http: crate::net::client().clone(),
-        token,
-    };
     let jobs = [
         Job {
             name: "daily",
@@ -143,7 +142,7 @@ pub async fn tick(state: &AppState) {
             .db
             .with_conn(|c| repos::setting_set(c, &sent_key, &due.to_string()));
         let result = if job.name == "reminders" {
-            send_reminders(state, &tg, due).await
+            send_reminders(state, tg, due).await
         } else {
             let from = match job.name {
                 "weekly" => due - chrono::Duration::days(6),
@@ -153,7 +152,7 @@ pub async fn tick(state: &AppState) {
                     .unwrap_or(due),
                 _ => due,
             };
-            send_summary(state, &tg, job.name, from, due).await
+            send_summary(state, tg, job.name, from, due).await
         };
         if let Err(e) = result {
             super::log(&format!("notify {}: {e}", job.name));
@@ -161,7 +160,7 @@ pub async fn tick(state: &AppState) {
     }
 }
 
-fn linked_chats(state: &AppState) -> Vec<(String, i64)> {
+fn linked_chats(state: &Engine) -> Vec<(String, i64)> {
     state
         .db
         .with_read_conn(|c| {
@@ -175,7 +174,7 @@ fn linked_chats(state: &AppState) -> Vec<(String, i64)> {
 }
 
 async fn send_summary(
-    state: &AppState,
+    state: &Engine,
     tg: &Tg,
     job: &str,
     from: NaiveDate,
@@ -197,7 +196,7 @@ async fn send_summary(
     Ok(())
 }
 
-fn reminder_text(state: &AppState, lang: &str, r: &Value) -> String {
+fn reminder_text(state: &Engine, lang: &str, r: &Value) -> String {
     let mut s = format!(
         "<b>{}</b>\n🔁 <b>{}</b>",
         tr(lang, "reminder_title"),
@@ -249,7 +248,7 @@ fn reminder_text(state: &AppState, lang: &str, r: &Value) -> String {
     s
 }
 
-async fn send_reminders(state: &AppState, tg: &Tg, due: NaiveDate) -> Result<(), String> {
+async fn send_reminders(state: &Engine, tg: &Tg, due: NaiveDate) -> Result<(), String> {
     let lang = user_lang(state, None);
     let list = state
         .db
@@ -280,7 +279,7 @@ async fn send_reminders(state: &AppState, tg: &Tg, due: NaiveDate) -> Result<(),
 /// Creates the operation for a paid reminder (when it has amount, account and
 /// category) and advances the reminder, atomically.
 fn resolve_reminder(
-    state: &AppState,
+    state: &Engine,
     ctx: &Ctx,
     id: &str,
     due: &str,
@@ -313,7 +312,7 @@ fn resolve_reminder(
                         &actor,
                         json!({
                             "kind": r["kind"].as_str().unwrap_or("expense"),
-                            "occurredAt": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
+                            "occurredAt": state.db.zone.now().format("%Y-%m-%dT%H:%M:%S").to_string(),
                             "accountId": account, "amountMinor": amount, "categoryId": category,
                             "comment": r["name"], "source": "reminder", "createdByUserId": ctx.db_user,
                         }),
@@ -332,7 +331,7 @@ fn resolve_reminder(
 }
 
 pub(super) async fn reminder_callback(
-    state: &AppState,
+    state: &Engine,
     ctx: &Ctx,
     cb: &TgCallback,
 ) -> Result<(), String> {

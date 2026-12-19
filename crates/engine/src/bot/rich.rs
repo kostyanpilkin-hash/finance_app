@@ -71,7 +71,7 @@ fn body(text: &str, keyboard: &Value) -> Value {
 }
 
 fn note(method: &str, e: &str) {
-    crate::applog::append("bot.log", &format!("rich {method} fallback: {e}"));
+    crate::applog("bot.log", &format!("rich {method} fallback: {e}"));
 }
 
 impl Tg {

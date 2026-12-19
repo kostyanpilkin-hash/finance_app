@@ -1,0 +1,17 @@
+[package]
+name = "finance-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Telegram bot, exchange rates and FX suggestions shared by the desktop app and the sync host"
+
+[dependencies]
+finance-storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "rustls-native-certs"] }
+tokio = { version = "1", features = ["time", "sync", "rt"] }
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+png = "0.18"

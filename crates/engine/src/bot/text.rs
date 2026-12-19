@@ -316,7 +316,7 @@ pub(super) fn date_label(lang: &str, date: NaiveDate, today: NaiveDate) -> Strin
 /// Label for an ISO date string (YYYY-MM-DD…), falling back to the raw value.
 pub(super) fn iso_date_label(lang: &str, iso: &str) -> String {
     NaiveDate::parse_from_str(iso.get(..10).unwrap_or(iso), "%Y-%m-%d")
-        .map(|d| date_label(lang, d, chrono::Local::now().date_naive()))
+        .map(|d| date_label(lang, d, super::zone().today()))
         .unwrap_or_else(|_| iso.to_string())
 }
 
@@ -349,7 +349,8 @@ pub(super) fn tg_time(rfc3339: &str, fallback: &str) -> String {
 pub(super) fn local_stamp(rfc3339: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(rfc3339)
         .map(|t| {
-            t.with_timezone(&chrono::Local)
+            super::zone()
+                .at(t.with_timezone(&chrono::Utc))
                 .format("%d.%m.%Y %H:%M")
                 .to_string()
         })
@@ -408,7 +409,7 @@ fn icon_table() -> &'static HashMap<String, String> {
             id: String,
             emoji: String,
         }
-        serde_json::from_str::<Vec<Icon>>(include_str!("../../../src/lib/category-icons.json"))
+        serde_json::from_str::<Vec<Icon>>(include_str!("../../../../src/lib/category-icons.json"))
             .unwrap_or_default()
             .into_iter()
             .map(|i| (i.id, i.emoji))
@@ -454,7 +455,7 @@ pub(super) fn rate4(scaled: i64) -> String {
 }
 
 pub(super) fn date_input(text: &str) -> Option<String> {
-    date_input_for_year(text, chrono::Local::now().year())
+    date_input_for_year(text, super::zone().today().year())
 }
 
 pub(super) fn date_input_for_year(text: &str, year: i32) -> Option<String> {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/storage", "crates/api", "src-tauri"]
+members = ["crates/core", "crates/storage", "crates/api", "crates/engine", "src-tauri"]
 
 [workspace.package]
 version = "0.5.2"
@@ -12,6 +12,7 @@ license = "UNLICENSED"
 finance-core = { path = "crates/core" }
 finance-storage = { path = "crates/storage" }
 finance-api = { path = "crates/api" }
+finance-engine = { path = "crates/engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

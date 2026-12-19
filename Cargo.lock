@@ -1265,12 +1265,12 @@ version = "0.5.2"
 dependencies = [
  "chrono",
  "finance-api",
+ "finance-engine",
  "finance-storage",
  "hostname",
  "keyring",
  "local-ip-address",
  "mdns-sd",
- "png",
  "reqwest",
  "serde",
  "serde_json",
@@ -1295,6 +1295,20 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "ts-rs",
+]
+
+[[package]]
+name = "finance-engine"
+version = "0.5.2"
+dependencies = [
+ "chrono",
+ "finance-storage",
+ "png",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -32,7 +32,7 @@ pub fn start_notifications(app: AppHandle) {
         tokio::time::sleep(Duration::from_secs(15)).await;
         loop {
             if let Some(state) = app.try_state::<AppState>() {
-                crate::bot::notify::tick(&state).await;
+                crate::bot::notify_tick(&state).await;
             }
             tokio::time::sleep(Duration::from_secs(60)).await;
         }
@@ -63,7 +63,7 @@ async fn refresh_once(app: &AppHandle) {
     let app = app.clone();
     // Reuse the same code path as the manual command.
     let state = app.state::<AppState>();
-    let _ = crate::rates::refresh(&state).await;
+    let _ = finance_engine::rates::refresh(&state.engine).await;
 }
 
 /// Monthly encrypted backup to <appdata>/backups, keeps the last 12.

@@ -5,12 +5,12 @@
 use finance_storage::repos;
 use serde_json::{json, Value};
 
-use crate::{blocking::run, state::AppState};
+use crate::{blocking::run, Engine};
 
 /// Fetches NBRB rates for account currencies plus USD/EUR (used by the UI,
 /// scheduler and bot). Currencies are fetched in parallel on the shared client;
 /// unknown ones are skipped.
-pub async fn refresh(state: &AppState) -> Result<Value, String> {
+pub async fn refresh(state: &Engine) -> Result<Value, String> {
     let db = state.db.share();
     let currencies: Vec<String> = run(move || {
         db.with_read_conn(|c| {
@@ -31,12 +31,12 @@ pub async fn refresh(state: &AppState) -> Result<Value, String> {
     })
     .await?;
 
-    let http = crate::net::client();
+    let http = state.http.clone();
     let mut fetches = Vec::new();
     for cur in &currencies {
         let cur = cur.clone();
         let http = http.clone();
-        fetches.push(tauri::async_runtime::spawn(async move {
+        fetches.push(tokio::spawn(async move {
             let url = format!("https://api.nbrb.by/exrates/rates/{cur}?parammode=2");
             let resp = http
                 .get(&url)
@@ -89,12 +89,12 @@ pub async fn refresh(state: &AppState) -> Result<Value, String> {
 /// Fetches and stores the NBRB rate for `currency` on `date` when it is not in
 /// the table yet. Past dates only — future dates and BYN are a no-op; fetch
 /// errors are silently ignored so the caller can fall back to the latest rate.
-pub async fn ensure(state: &AppState, currency: &str, date: &str) -> Result<(), String> {
+pub async fn ensure(state: &Engine, currency: &str, date: &str) -> Result<(), String> {
     if currency.eq_ignore_ascii_case("BYN") || date.is_empty() {
         return Ok(());
     }
     let cur = currency.to_uppercase();
-    let today = chrono::Local::now().date_naive().to_string();
+    let today = state.db.zone.today().to_string();
     if date > today.as_str() {
         return Ok(());
     }
@@ -113,7 +113,8 @@ pub async fn ensure(state: &AppState, currency: &str, date: &str) -> Result<(), 
         return Ok(());
     }
     let url = format!("https://api.nbrb.by/exrates/rates/{cur}?parammode=2&ondate={date}");
-    let Ok(resp) = crate::net::client()
+    let Ok(resp) = state
+        .http
         .get(&url)
         .timeout(std::time::Duration::from_secs(15))
         .send()

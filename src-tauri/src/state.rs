@@ -21,6 +21,8 @@ pub struct StartupError(pub String);
 
 pub struct AppState {
     pub db: Db,
+    /// Shared bot/rates/FX services on the same database.
+    pub engine: std::sync::Arc<finance_engine::Engine>,
     /// True when the db file already existed (used by onboarding wording).
     pub db_existed: bool,
     /// The recovery-key text, kept only in memory for the wizard to show once.
@@ -95,8 +97,13 @@ pub fn init_db(app: &tauri::App) -> Result<AppState, String> {
         new_key = Some(secrets::encode_recovery(&prov.key));
     }
     let db = Db::open(&path, Some(&prov.key)).map_err(|e| e.to_string())?;
+    let engine = std::sync::Arc::new(finance_engine::Engine {
+        db: db.share(),
+        http: crate::net::client().clone(),
+    });
     Ok(AppState {
         db,
+        engine,
         db_existed: existed,
         new_recovery_key: new_key,
     })

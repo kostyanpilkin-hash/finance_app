@@ -737,7 +737,7 @@ pub async fn conflict_resolve(
 
 #[tauri::command]
 pub async fn rates_refresh(state: State<'_, AppState>) -> Result<Value, String> {
-    crate::rates::refresh(&state).await
+    finance_engine::rates::refresh(&state.engine).await
 }
 
 /// Converts `amount_minor` between currencies using the rate in effect on `date`
@@ -751,7 +751,7 @@ pub async fn convert_at(
     date: String,
 ) -> Result<Option<i64>, String> {
     for cur in [&from, &to] {
-        let _ = crate::rates::ensure(&state, cur, &date).await;
+        let _ = finance_engine::rates::ensure(&state.engine, cur, &date).await;
     }
     let db = state.db.share();
     run(move || {
@@ -766,17 +766,17 @@ pub async fn convert_at(
 #[tauri::command]
 pub async fn fx_suggest(
     state: State<'_, AppState>,
-    req: crate::fx::SuggestReq,
-) -> Result<Option<crate::fx::Suggestion>, String> {
-    crate::fx::suggest(&state, req).await
+    req: finance_engine::fx::SuggestReq,
+) -> Result<Option<finance_engine::fx::Suggestion>, String> {
+    finance_engine::fx::suggest(&state.engine, req).await
 }
 
 /// Current BSB (app/card) and NBRB rates for the settings screen.
 #[tauri::command]
 pub async fn rates_overview(
     state: State<'_, AppState>,
-) -> Result<Vec<crate::fx::RateOverview>, String> {
-    crate::fx::overview(&state).await
+) -> Result<Vec<finance_engine::fx::RateOverview>, String> {
+    finance_engine::fx::overview(&state.engine).await
 }
 
 #[cfg(test)]

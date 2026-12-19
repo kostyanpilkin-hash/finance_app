@@ -141,7 +141,7 @@ struct Draft {
 }
 
 fn now_hm() -> String {
-    chrono::Local::now().format("%H:%M").to_string()
+    super::zone().now().format("%H:%M").to_string()
 }
 
 impl Default for Draft {
@@ -205,7 +205,7 @@ impl Draft {
     }
 }
 
-fn load(state: &AppState, chat: i64) -> Result<Draft, String> {
+fn load(state: &Engine, chat: i64) -> Result<Draft, String> {
     state
         .db
         .with_read_conn(|c| {
@@ -224,7 +224,7 @@ fn load(state: &AppState, chat: i64) -> Result<Draft, String> {
         .map_err(|_| "session read failed".into())
 }
 
-fn store(state: &AppState, chat: i64, draft: &Draft) -> Result<(), String> {
+fn store(state: &Engine, chat: i64, draft: &Draft) -> Result<(), String> {
     let raw = serde_json::to_string(draft).map_err(|_| "session encoding failed")?;
     state.db.with_conn(|c| {
         c.execute("INSERT OR REPLACE INTO tg_sessions (chat_id,state_json,updated_at) VALUES (?1,?2,?3)", finance_storage::rusqlite::params![chat, raw, now_iso()])?;
@@ -233,7 +233,7 @@ fn store(state: &AppState, chat: i64, draft: &Draft) -> Result<(), String> {
 }
 
 /// Non-deleted rows of any entity (not every table has a `sort` column).
-fn rows(state: &AppState, entity: Entity) -> Result<Vec<Value>, String> {
+fn rows(state: &Engine, entity: Entity) -> Result<Vec<Value>, String> {
     state
         .db
         .with_read_conn(|c| repos::list_rows(c, entity, true))
@@ -241,7 +241,7 @@ fn rows(state: &AppState, entity: Entity) -> Result<Vec<Value>, String> {
         .map_err(|_| "lookup failed".into())
 }
 
-fn find(state: &AppState, entity: Entity, id: &str) -> Result<Option<Value>, String> {
+fn find(state: &Engine, entity: Entity, id: &str) -> Result<Option<Value>, String> {
     Ok(rows(state, entity)?.into_iter().find(|r| r["id"] == id))
 }
 
@@ -250,7 +250,7 @@ fn active(r: &Value) -> bool {
 }
 
 /// Active account used for writes.
-fn account(state: &AppState, id: &str) -> Result<Value, String> {
+fn account(state: &Engine, id: &str) -> Result<Value, String> {
     find(state, Entity::Accounts, id)?
         .filter(active)
         .ok_or_else(|| "account unavailable".into())
@@ -277,7 +277,7 @@ fn category_label(row: &Value) -> String {
     )
 }
 
-fn user_name(state: &AppState, id: Option<&str>) -> String {
+fn user_name(state: &Engine, id: Option<&str>) -> String {
     id.and_then(|id| find(state, Entity::Users, id).ok().flatten())
         .and_then(|u| u["name"].as_str().map(str::to_string))
         .unwrap_or_default()
@@ -293,7 +293,7 @@ fn whose_key(kind: &str) -> &'static str {
 }
 
 /// Category ids used most often for this kind during the last 90 days.
-fn favourites(state: &AppState, kind: &str) -> Result<Vec<String>, String> {
+fn favourites(state: &Engine, kind: &str) -> Result<Vec<String>, String> {
     let since = (report::today() - chrono::Duration::days(90)).to_string();
     state
         .db
@@ -313,7 +313,7 @@ fn favourites(state: &AppState, kind: &str) -> Result<Vec<String>, String> {
         .map_err(|_| "favourites failed".into())
 }
 
-fn choices(state: &AppState, d: &Draft) -> Result<Vec<Value>, String> {
+fn choices(state: &Engine, d: &Draft) -> Result<Vec<Value>, String> {
     let mut values: Vec<Value> = match d.step {
         Step::Category => {
             let mut all: Vec<Value> = rows(state, Entity::Categories)?
@@ -467,7 +467,7 @@ fn step_number(d: &Draft) -> i64 {
     }
 }
 
-fn account_currency(state: &AppState, d: &Draft) -> Result<String, String> {
+fn account_currency(state: &Engine, d: &Draft) -> Result<String, String> {
     if d.account.is_empty() {
         return Ok(String::new());
     }
@@ -479,7 +479,7 @@ fn account_currency(state: &AppState, d: &Draft) -> Result<String, String> {
 /// Before rendering: on the ConvAmount / ToAmount steps asks `fx::suggest`
 /// (rate by rule, plus the NBRB alternative) and caches it in the draft; on
 /// the rates screen warms the BSB quote cache `rates_text` reads.
-async fn prepare_fx(state: &AppState, d: &mut Draft) {
+async fn prepare_fx(state: &Engine, d: &mut Draft) {
     use finance_storage::core::fx::{Mode, RateKind};
     if d.step == Step::Rates {
         let _ = crate::fx::overview(state).await;
@@ -572,7 +572,7 @@ fn fx_pick(d: &Draft, which: &str) -> Option<(i64, String)> {
 }
 
 /// Field lines of the entry card.
-fn entry_lines(state: &AppState, d: &Draft, lang: &str) -> Result<String, String> {
+fn entry_lines(state: &Engine, d: &Draft, lang: &str) -> Result<String, String> {
     let mut lines = Vec::new();
     let acc = if d.account.is_empty() {
         None
@@ -679,7 +679,7 @@ fn goal_text(g: &Value, lang: &str) -> String {
     )
 }
 
-fn tx_button(state: &AppState, r: &Value, lang: &str) -> String {
+fn tx_button(state: &Engine, r: &Value, lang: &str) -> String {
     let what = if r["kind"] == "transfer" {
         format!(
             "{} → {}",
@@ -710,7 +710,7 @@ fn tx_button(state: &AppState, r: &Value, lang: &str) -> String {
     )
 }
 
-fn tx_details(state: &AppState, id: &str, lang: &str) -> Result<Option<String>, String> {
+fn tx_details(state: &Engine, id: &str, lang: &str) -> Result<Option<String>, String> {
     let Some(row) = state
         .db
         .with_read_conn(|c| finance_storage::db::row_json(c, "transactions", id))
@@ -808,7 +808,7 @@ fn draft_from_row(row: &Value, has_receipt: bool) -> Draft {
     }
 }
 
-fn view(state: &AppState, d: &Draft, ctx: &Ctx) -> Result<(String, Value), String> {
+fn view(state: &Engine, d: &Draft, ctx: &Ctx) -> Result<(String, Value), String> {
     use Step::*;
     let l = ctx.lang.as_str();
     let b = |key: &str, action: &str| button(d, l, key, action);
@@ -1226,7 +1226,7 @@ fn push_pages(d: &Draft, len: usize, keys: &mut Vec<Vec<Btn>>) {
 /// Edits the active card in place, or (with `fresh`) retires it and sends a new one
 /// at the bottom of the chat.
 async fn render(
-    state: &AppState,
+    state: &Engine,
     ctx: &Ctx,
     chat: i64,
     d: &mut Draft,
@@ -1524,7 +1524,7 @@ async fn download(ctx: &Ctx, id: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-async fn save(state: &AppState, ctx: &Ctx, chat: i64, d: &mut Draft) -> Result<(), String> {
+async fn save(state: &Engine, ctx: &Ctx, chat: i64, d: &mut Draft) -> Result<(), String> {
     account(state, &d.account)?;
     if let Some(id) = &d.destination {
         account(state, id)?;
@@ -1536,7 +1536,7 @@ async fn save(state: &AppState, ctx: &Ctx, chat: i64, d: &mut Draft) -> Result<(
     persist_entry(state, ctx, chat, d, bytes.as_deref())
 }
 
-fn bot_actor(state: &AppState, ctx: &Ctx) -> Actor {
+fn bot_actor(state: &Engine, ctx: &Ctx) -> Actor {
     Actor {
         user_id: ctx.db_user.clone(),
         device_id: Some(state.db.device_id.clone()),
@@ -1545,7 +1545,7 @@ fn bot_actor(state: &AppState, ctx: &Ctx) -> Actor {
 }
 
 fn persist_entry(
-    state: &AppState,
+    state: &Engine,
     ctx: &Ctx,
     chat: i64,
     d: &mut Draft,
@@ -1592,7 +1592,7 @@ fn persist_entry(
     Ok(())
 }
 
-fn undo_id(state: &AppState, ctx: &Ctx) -> Result<Option<String>, String> {
+fn undo_id(state: &Engine, ctx: &Ctx) -> Result<Option<String>, String> {
     state.db.with_read_conn(|c| {
         use finance_storage::rusqlite::OptionalExtension;
         Ok(c.query_row("SELECT id FROM transactions WHERE source='bot' AND created_by_user_id=?1 AND deleted_at IS NULL AND julianday(created_at) >= julianday(?2) ORDER BY created_at DESC LIMIT 1", finance_storage::rusqlite::params![ctx.db_user, (chrono::Utc::now()-chrono::Duration::minutes(10)).to_rfc3339()], |r| r.get(0)).optional()?)
@@ -1604,7 +1604,7 @@ fn current_screen(d: &Draft, message_id: i64, revision: u64, action: &str) -> bo
 }
 
 /// Opens a top-level screen on a fresh draft (menu buttons, commands, pending actions).
-fn open_screen(state: &AppState, ctx: &Ctx, d: &mut Draft, action: &str) -> Result<(), String> {
+fn open_screen(state: &Engine, ctx: &Ctx, d: &mut Draft, action: &str) -> Result<(), String> {
     match action {
         "balance" => d.step = Step::Balance,
         "summary" => d.step = Step::Summary,
@@ -1631,7 +1631,7 @@ fn open_screen(state: &AppState, ctx: &Ctx, d: &mut Draft, action: &str) -> Resu
     Ok(())
 }
 
-pub(super) async fn callback(state: &AppState, ctx: &Ctx, cb: &TgCallback) -> Result<(), String> {
+pub(super) async fn callback(state: &Engine, ctx: &Ctx, cb: &TgCallback) -> Result<(), String> {
     let Some(message) = &cb.message else {
         ctx.tg.answer(&cb.id, "").await;
         return Ok(());
@@ -1675,7 +1675,7 @@ pub(super) async fn callback(state: &AppState, ctx: &Ctx, cb: &TgCallback) -> Re
     Ok(())
 }
 
-fn update_goal(state: &AppState, ctx: &Ctx, id: &str, patch: Value) -> Result<(), String> {
+fn update_goal(state: &Engine, ctx: &Ctx, id: &str, patch: Value) -> Result<(), String> {
     let mut patch = patch;
     patch["id"] = id.into();
     let actor = bot_actor(state, ctx);
@@ -1689,7 +1689,7 @@ fn update_goal(state: &AppState, ctx: &Ctx, id: &str, patch: Value) -> Result<()
 }
 
 async fn action_apply(
-    state: &AppState,
+    state: &Engine,
     ctx: &Ctx,
     chat: i64,
     d: &mut Draft,
@@ -2002,7 +2002,7 @@ async fn action_apply(
     Ok(())
 }
 
-fn goal_input(state: &AppState, ctx: &Ctx, d: &mut Draft, text: &str) -> Result<bool, String> {
+fn goal_input(state: &Engine, ctx: &Ctx, d: &mut Draft, text: &str) -> Result<bool, String> {
     let id = d.goal.clone().ok_or("goal unavailable")?;
     let goal = find(state, Entity::Goals, &id)?.ok_or("goal unavailable")?;
     let patch = if d.goal_op == "rename" {
@@ -2028,7 +2028,27 @@ fn goal_input(state: &AppState, ctx: &Ctx, d: &mut Draft, text: &str) -> Result<
     Ok(true)
 }
 
-pub(super) async fn message(state: &AppState, tg: &Tg, m: &TgMessage) -> Result<(), String> {
+/// Fresh menu card for a linked chat (used right after linking).
+pub(super) async fn open_menu(state: &Engine, tg: &Tg, chat: i64) -> Result<(), String> {
+    let user = linked_user(state, chat);
+    if user.is_none() {
+        return Ok(());
+    }
+    let ctx = Ctx {
+        tg: tg.clone(),
+        lang: user_lang(state, user.as_ref()),
+        ask_owner: ask_owner(state, user.as_ref()),
+        rich: rich_view(state, user.as_ref()),
+        db_user: user,
+    };
+    let mut d = load(state, chat)?.fresh();
+    if d.keyboard < KEYBOARD_VERSION {
+        send_keyboard(&ctx, chat, &mut d).await?;
+    }
+    render(state, &ctx, chat, &mut d, true).await
+}
+
+pub(super) async fn message(state: &Engine, tg: &Tg, m: &TgMessage) -> Result<(), String> {
     let chat = m.chat.id;
     let user = linked_user(state, chat);
     if user.is_none() {
@@ -2313,7 +2333,7 @@ mod tests {
     }
 
     struct Fixture {
-        state: Option<AppState>,
+        state: Option<Engine>,
         dir: std::path::PathBuf,
     }
 
@@ -2323,15 +2343,14 @@ mod tests {
                 .join(format!("finance-wizard-{}", finance_storage::db::new_id()));
             let db = finance_storage::db::Db::open(&dir.join("test.db"), Some(&[7; 32])).unwrap();
             Self {
-                state: Some(AppState {
+                state: Some(Engine {
                     db,
-                    db_existed: false,
-                    new_recovery_key: None,
+                    http: reqwest::Client::new(),
                 }),
                 dir,
             }
         }
-        fn state(&self) -> &AppState {
+        fn state(&self) -> &Engine {
             self.state.as_ref().unwrap()
         }
     }
@@ -2395,7 +2414,7 @@ mod tests {
         (ctx, d)
     }
 
-    fn count(state: &AppState, sql: &str) -> i64 {
+    fn count(state: &Engine, sql: &str) -> i64 {
         state
             .db
             .with_conn(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?))
@@ -2483,7 +2502,7 @@ mod tests {
         assert!(tx_details(state, &d.id, "en").unwrap().is_none());
     }
 
-    fn add_account(state: &AppState, ctx: &Ctx, kind: &str, cur: &str) -> String {
+    fn add_account(state: &Engine, ctx: &Ctx, kind: &str, cur: &str) -> String {
         state
             .db
             .with_conn(|c| {
@@ -2498,7 +2517,7 @@ mod tests {
             .unwrap()
     }
 
-    fn nbrb_today(state: &AppState, cur: &str, rate: i64) {
+    fn nbrb_today(state: &Engine, cur: &str, rate: i64) {
         state
             .db
             .write(|c| repos::rate_upsert(c, &state.db, &report::today().to_string(), cur, rate, 1))
@@ -2518,20 +2537,19 @@ mod tests {
         d.amount = 5000;
         d.currency = Some("BYN".into());
         d.step = Step::ConvAmount;
-        tauri::async_runtime::block_on(prepare_fx(state, &mut d));
+        crate::block_on(prepare_fx(state, &mut d));
         let (_, keys) = view(state, &d, &ctx).unwrap();
         let k = keys.to_string();
         assert!(k.contains("BSB app") && k.contains("conv:rate"), "{k}");
         assert!(k.contains("At NBRB") && k.contains("conv:nbrb"), "{k}");
         assert!(accepts(&d, "conv:nbrb") && !accepts(&d, "credit:rate"));
         let mut nb = d.clone();
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "conv:rate")).unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut d, "conv:rate")).unwrap();
         assert_eq!(
             (d.converted, d.rate_source.as_deref()),
             (Some(1673), Some("bsb_app"))
         );
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut nb, "conv:nbrb"))
-            .unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut nb, "conv:nbrb")).unwrap();
         assert_eq!(
             (nb.converted, nb.rate_source.as_deref()),
             (Some(1667), Some("nbrb"))
@@ -2556,7 +2574,7 @@ mod tests {
         d.amount = 300_000;
         d.currency = Some("RUB".into());
         d.step = Step::ConvAmount;
-        tauri::async_runtime::block_on(prepare_fx(state, &mut d));
+        crate::block_on(prepare_fx(state, &mut d));
         let (text, keys) = view(state, &d, &ctx).unwrap();
         assert!(
             text.contains("For reference") && text.contains("104,26"),
@@ -2581,11 +2599,10 @@ mod tests {
         d.destination = Some(byn);
         d.amount = 20723;
         d.step = Step::ToAmount;
-        tauri::async_runtime::block_on(prepare_fx(state, &mut d));
+        crate::block_on(prepare_fx(state, &mut d));
         let (_, keys) = view(state, &d, &ctx).unwrap();
         assert!(keys.to_string().contains("credit:rate"));
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "credit:rate"))
-            .unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut d, "credit:rate")).unwrap();
         assert_eq!(
             (d.credited, d.rate_source.as_deref()),
             (Some(61972), Some("bsb_app"))
@@ -2638,7 +2655,7 @@ mod tests {
         d.currency = Some("BYN".into());
         d.step = Step::ConvAmount;
         // No BSB quote cached in tests → NBRB fallback (3.25 on 2026-11-04).
-        tauri::async_runtime::block_on(prepare_fx(state, &mut d));
+        crate::block_on(prepare_fx(state, &mut d));
         let fx = d.fx.clone().unwrap();
         assert_eq!(
             (fx.amount, fx.kind.as_str(), fx.fallback, fx.nbrb),
@@ -3052,7 +3069,7 @@ mod tests {
         d.spender = ctx.db_user.clone();
         // With the question on the category leads to the owner step.
         d.step = Step::Category;
-        tauri::async_runtime::block_on(action_apply(
+        crate::block_on(action_apply(
             state,
             &ctx,
             42,
@@ -3067,7 +3084,7 @@ mod tests {
             step: Step::Category,
             ..d.clone()
         };
-        tauri::async_runtime::block_on(action_apply(
+        crate::block_on(action_apply(
             state,
             &ctx,
             42,
@@ -3084,7 +3101,7 @@ mod tests {
             editing: true,
             ..d.clone()
         };
-        tauri::async_runtime::block_on(action_apply(
+        crate::block_on(action_apply(
             state,
             &ctx,
             42,
@@ -3094,8 +3111,7 @@ mod tests {
         .unwrap();
         assert_eq!(edit.step, Step::Review);
         // The owner stays editable from the review card even when the question is off.
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut edit, "edit:spender"))
-            .unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut edit, "edit:spender")).unwrap();
         assert_eq!(edit.step, Step::Spender);
     }
 
@@ -3110,7 +3126,7 @@ mod tests {
         d.kind = "transfer".into();
         // Same currency: the recipient pick leads straight to the date.
         d.step = Step::ToAccount;
-        tauri::async_runtime::block_on(action_apply(
+        crate::block_on(action_apply(
             state,
             &ctx,
             42,
@@ -3121,7 +3137,7 @@ mod tests {
         assert_eq!(d.step, Step::Date);
         // Cross-currency: the credited amount (typed or rate-picked) does the same.
         d.step = Step::ToAccount;
-        tauri::async_runtime::block_on(action_apply(
+        crate::block_on(action_apply(
             state,
             &ctx,
             42,
@@ -3146,14 +3162,13 @@ mod tests {
         let (text, keys) = view(state, &d, &ctx).unwrap();
         assert!(text.contains("Bot look: <b>new</b>"));
         assert!(keys.to_string().contains("view:classic"));
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "view:classic"))
-            .unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut d, "view:classic")).unwrap();
         assert!(!d.rich && !rich_view(state, Some(&user)));
         assert!(rich_view(state, Some(&"another-user".to_string())));
         let (text, keys) = view(state, &d, &ctx).unwrap();
         assert!(text.contains("Bot look: <b>classic</b>"));
         assert!(keys.to_string().contains("view:rich"));
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "view:rich")).unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut d, "view:rich")).unwrap();
         assert!(d.rich && rich_view(state, Some(&user)));
     }
 
@@ -3169,15 +3184,13 @@ mod tests {
         assert!(ask_owner(state, None));
         // The toggle writes the setting, flips the draft and confirms.
         d.step = Step::Settings;
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "ask_owner:off"))
-            .unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut d, "ask_owner:off")).unwrap();
         assert!(!d.ask_owner);
         assert_eq!(d.notice, tr("en", "setting_saved"));
         assert!(!ask_owner(state, Some(&user)));
         assert!(ask_owner(state, Some(&"another-user".to_string())));
         // Back on, same round trip.
-        tauri::async_runtime::block_on(action_apply(state, &ctx, 42, &mut d, "ask_owner:on"))
-            .unwrap();
+        crate::block_on(action_apply(state, &ctx, 42, &mut d, "ask_owner:on")).unwrap();
         assert!(d.ask_owner);
         assert!(ask_owner(state, Some(&user)));
     }

@@ -2,10 +2,8 @@ mod applog;
 mod blocking;
 mod bot;
 mod commands;
-mod fx;
 mod keystore;
 mod net;
-mod rates;
 mod scheduler;
 mod state;
 mod sync;
@@ -100,6 +98,7 @@ pub fn run() {
         ])
         .setup(|app| {
             applog::init(app.handle());
+            finance_engine::install_log_sink(crate::applog::append);
             let state = match state::init_db(app) {
                 Ok(s) => s,
                 Err(e) if e == "db_locked" => {

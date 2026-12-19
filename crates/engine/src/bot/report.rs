@@ -7,9 +7,9 @@ use finance_storage::repos;
 use finance_storage::rusqlite::{Connection, OptionalExtension};
 
 use super::text::*;
-use crate::state::AppState;
+use crate::Engine;
 
-pub(super) fn display_currency(state: &AppState) -> String {
+pub(super) fn display_currency(state: &Engine) -> String {
     state
         .db
         .with_read_conn(|c| repos::setting_get(c, "display_currency"))
@@ -24,7 +24,7 @@ fn convert(c: &Connection, amount: i64, from: &str, to: &str) -> Option<i64> {
 }
 
 pub(super) fn today() -> NaiveDate {
-    chrono::Local::now().date_naive()
+    super::zone().today()
 }
 
 /// (from, to) for a summary period key relative to `today`.
@@ -59,7 +59,7 @@ pub(super) struct Totals {
 
 /// Income/expense for a period converted to `cur`, plus expense by category.
 pub(super) fn totals(
-    state: &AppState,
+    state: &Engine,
     from: NaiveDate,
     to: NaiveDate,
     cur: &str,
@@ -112,7 +112,7 @@ fn missing_line(lang: &str, missing: &BTreeSet<String>) -> String {
 
 /// Balances per account (account currency), total in `cur`, accounts without a rate.
 fn balances(
-    state: &AppState,
+    state: &Engine,
     cur: &str,
 ) -> Result<(Vec<serde_json::Value>, i64, BTreeSet<String>), String> {
     state
@@ -151,7 +151,7 @@ fn balances(
 }
 
 /// Dashboard lines above the main menu.
-pub(super) fn dashboard(state: &AppState, lang: &str) -> Result<String, String> {
+pub(super) fn dashboard(state: &Engine, lang: &str) -> Result<String, String> {
     let cur = display_currency(state);
     let (_, total, mut missing) = balances(state, &cur)?;
     let now = today();
@@ -174,7 +174,7 @@ pub(super) fn dashboard(state: &AppState, lang: &str) -> Result<String, String> 
     ))
 }
 
-pub(super) fn balances_text(state: &AppState, lang: &str) -> Result<String, String> {
+pub(super) fn balances_text(state: &Engine, lang: &str) -> Result<String, String> {
     let cur = display_currency(state);
     let (accounts, total, missing) = balances(state, &cur)?;
     if accounts.is_empty() {
@@ -214,7 +214,7 @@ pub(super) fn balances_text(state: &AppState, lang: &str) -> Result<String, Stri
     ))
 }
 
-pub(super) fn rates_text(state: &AppState, lang: &str) -> Result<String, String> {
+pub(super) fn rates_text(state: &Engine, lang: &str) -> Result<String, String> {
     let rates = state
         .db
         .with_read_conn(repos::rates_latest)
@@ -259,7 +259,7 @@ pub(super) fn rates_text(state: &AppState, lang: &str) -> Result<String, String>
 }
 
 /// Current BSB app / card quotes from the local cache (warmed before render).
-fn bsb_lines(state: &AppState) -> Vec<String> {
+fn bsb_lines(state: &Engine) -> Vec<String> {
     use finance_storage::core::fx::{Quote, RateKind};
     let now = chrono::Utc::now().timestamp_millis();
     let pair = |q: Option<Quote>, units: i64| {
@@ -338,7 +338,7 @@ fn category_lines(lang: &str, slices: &[Slice], expense: i64, cur: &str) -> Stri
 
 /// HTML summary for a period, with comparison to the previous period of equal length.
 pub(super) fn summary_text(
-    state: &AppState,
+    state: &Engine,
     lang: &str,
     from: NaiveDate,
     to: NaiveDate,
@@ -389,7 +389,7 @@ pub(super) fn summary_text(
 
 /// Donut PNG + legend caption for expenses of a period; None when there are no expenses.
 pub(super) fn chart(
-    state: &AppState,
+    state: &Engine,
     lang: &str,
     from: NaiveDate,
     to: NaiveDate,

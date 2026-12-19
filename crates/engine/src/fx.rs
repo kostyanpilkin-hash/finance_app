@@ -5,7 +5,7 @@ use finance_storage::core::fx::{self, Flow, Mode, Quote, RateKind};
 use finance_storage::{bsb, repos};
 use serde::{Deserialize, Serialize};
 
-use crate::{blocking::run, state::AppState};
+use crate::{blocking::run, Engine};
 
 /// What the form / bot asks for: convert the known amount of an entry.
 #[derive(Debug, Clone, Deserialize)]
@@ -66,9 +66,9 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// Local naive "YYYY-MM-DD[THH:MM[:SS]]" → unix ms, never later than now.
-fn local_ms(occurred_at: &str) -> i64 {
-    use chrono::{NaiveDate, NaiveDateTime, TimeZone};
+/// Naive "YYYY-MM-DD[THH:MM[:SS]]" in `zone` → unix ms, never later than now.
+fn local_ms(zone: finance_storage::core::Zone, occurred_at: &str) -> i64 {
+    use chrono::{NaiveDate, NaiveDateTime};
     let now = now_ms();
     let s = occurred_at.trim();
     let ndt = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S")
@@ -79,21 +79,21 @@ fn local_ms(occurred_at: &str) -> i64 {
                 .ok()
                 .and_then(|d| d.and_hms_opt(12, 0, 0))
         });
-    ndt.and_then(|n| chrono::Local.from_local_datetime(&n).earliest())
+    ndt.and_then(|n| zone.from_local(&n))
         .map(|t| t.timestamp_millis().min(now))
         .unwrap_or(now)
 }
 
-fn local_date(ms: i64) -> String {
+fn local_date(zone: finance_storage::core::Zone, ms: i64) -> String {
     use chrono::TimeZone;
-    chrono::Local
+    chrono::Utc
         .timestamp_millis_opt(ms)
         .single()
-        .map(|t| t.date_naive().to_string())
-        .unwrap_or_else(|| chrono::Local::now().date_naive().to_string())
+        .map(|t| zone.at(t).date().to_string())
+        .unwrap_or_else(|| zone.today().to_string())
 }
 
-async fn cached(state: &AppState, kind: RateKind, cur: &str, at_ms: i64) -> Option<Quote> {
+async fn cached(state: &Engine, kind: RateKind, cur: &str, at_ms: i64) -> Option<Quote> {
     let db = state.db.share();
     let cur = cur.to_string();
     let now = now_ms();
@@ -106,8 +106,12 @@ async fn cached(state: &AppState, kind: RateKind, cur: &str, at_ms: i64) -> Opti
     .flatten()
 }
 
-async fn fetch(kind: RateKind, at_ms: i64) -> Result<bsb::Snapshot, String> {
-    let resp = crate::net::client()
+async fn fetch(
+    http: &reqwest::Client,
+    kind: RateKind,
+    at_ms: i64,
+) -> Result<bsb::Snapshot, String> {
+    let resp = http
         .post(bsb::URL)
         .header("Accept-Language", "ru")
         .timeout(std::time::Duration::from_secs(10))
@@ -123,7 +127,7 @@ async fn fetch(kind: RateKind, at_ms: i64) -> Result<bsb::Snapshot, String> {
 /// BSB quote for `currency` at `at_ms`: local cache first, then the bank API.
 /// Failures are logged and yield None (callers fall back to NBRB).
 pub async fn bsb_quote(
-    state: &AppState,
+    state: &Engine,
     kind: RateKind,
     currency: &str,
     at_ms: i64,
@@ -136,10 +140,10 @@ pub async fn bsb_quote(
     if cfg!(test) {
         return None;
     }
-    let snap = match fetch(kind, at_ms).await {
+    let snap = match fetch(&state.http, kind, at_ms).await {
         Ok(s) => s,
         Err(e) => {
-            crate::applog::append(
+            crate::applog(
                 "rates.log",
                 &format!("bsb {} fetch failed: {e}", kind.as_str()),
             );
@@ -157,7 +161,7 @@ pub async fn bsb_quote(
     cached(state, kind, &cur, at_ms).await
 }
 
-async fn nbrb_quote(state: &AppState, currency: &str, date: &str) -> Option<Quote> {
+async fn nbrb_quote(state: &Engine, currency: &str, date: &str) -> Option<Quote> {
     let _ = crate::rates::ensure(state, currency, date).await;
     let db = state.db.share();
     let (cur, date) = (currency.to_string(), date.to_string());
@@ -180,7 +184,7 @@ fn on_bsb(kind: &str, rate_source: Option<&str>) -> bool {
 }
 
 /// (currency, kind, rate_source) of an account.
-fn account_info(state: &AppState, id: &str) -> Result<(String, String, Option<String>), String> {
+fn account_info(state: &Engine, id: &str) -> Result<(String, String, Option<String>), String> {
     state
         .db
         .with_read_conn(|c| {
@@ -197,7 +201,7 @@ fn is_foreign(c: &str) -> bool {
 }
 
 async fn quotes_for(
-    state: &AppState,
+    state: &Engine,
     kind: RateKind,
     from: &str,
     to: &str,
@@ -209,7 +213,7 @@ async fn quotes_for(
             continue;
         }
         let q = if kind == RateKind::Nbrb {
-            nbrb_quote(state, cur, &local_date(at)).await
+            nbrb_quote(state, cur, &local_date(state.db.zone, at)).await
         } else {
             bsb_quote(state, kind, cur, at).await
         };
@@ -221,7 +225,7 @@ async fn quotes_for(
 /// Suggested converted amount for an entry: picks the rate by rule (or the
 /// manual choice), uses BSB quotes at the entry's time and falls back to
 /// NBRB when a BSB quote is unavailable. None when there is nothing to convert.
-pub async fn suggest(state: &AppState, req: SuggestReq) -> Result<Option<Suggestion>, String> {
+pub async fn suggest(state: &Engine, req: SuggestReq) -> Result<Option<Suggestion>, String> {
     let flow = Flow::parse(&req.kind).ok_or("bad kind")?;
     if req.amount_minor <= 0 {
         return Ok(None);
@@ -247,7 +251,7 @@ pub async fn suggest(state: &AppState, req: SuggestReq) -> Result<Option<Suggest
     }
     let (default_kind, mode) = fx::default_rule(flow, all_on_bsb, entered.as_deref());
     let wanted = req.rate_kind.unwrap_or(default_kind);
-    let at = local_ms(&req.occurred_at);
+    let at = local_ms(state.db.zone, &req.occurred_at);
     let (used, quotes) = match quotes_for(state, wanted, &from, &to, at).await {
         Some(q) => (wanted, q),
         None if wanted != RateKind::Nbrb => {
@@ -286,7 +290,7 @@ pub async fn suggest(state: &AppState, req: SuggestReq) -> Result<Option<Suggest
 }
 
 /// Current BSB (app + card) and NBRB rates for the settings screen and /rates.
-pub async fn overview(state: &AppState) -> Result<Vec<RateOverview>, String> {
+pub async fn overview(state: &Engine) -> Result<Vec<RateOverview>, String> {
     let now = now_ms();
     let db = state.db.share();
     let latest = run(move || {
@@ -326,15 +330,14 @@ pub(crate) mod tests {
     use finance_storage::{db::Db, Actor, Source};
     use serde_json::json;
 
-    fn state() -> AppState {
-        AppState {
+    fn state() -> Engine {
+        Engine {
             db: Db::open_memory(None).unwrap(),
-            db_existed: false,
-            new_recovery_key: None,
+            http: reqwest::Client::new(),
         }
     }
 
-    fn account(s: &AppState, kind: &str, cur: &str) -> String {
+    fn account(s: &Engine, kind: &str, cur: &str) -> String {
         s.db.with_conn(|c| {
             let a = Actor {
                 user_id: None,
@@ -353,7 +356,7 @@ pub(crate) mod tests {
     }
 
     /// Caches an open-ended BSB snapshot so tests never hit the network.
-    pub(crate) fn cache(s: &AppState, kind: RateKind, quotes: &[(&str, i64, i64)]) {
+    pub(crate) fn cache(s: &Engine, kind: RateKind, quotes: &[(&str, i64, i64)]) {
         let snap = bsb::Snapshot {
             from_ms: 0,
             next_ms: Some(i64::MAX),
@@ -366,8 +369,8 @@ pub(crate) mod tests {
             .unwrap();
     }
 
-    fn nbrb(s: &AppState, cur: &str, rate: i64) {
-        let today = chrono::Local::now().date_naive().to_string();
+    fn nbrb(s: &Engine, cur: &str, rate: i64) {
+        let today = s.db.zone.today().to_string();
         s.db.write(|c| repos::rate_upsert(c, &s.db, &today, cur, rate, 1))
             .unwrap();
     }
@@ -384,8 +387,8 @@ pub(crate) mod tests {
         }
     }
 
-    fn go(s: &AppState, r: SuggestReq) -> Option<Suggestion> {
-        tauri::async_runtime::block_on(suggest(s, r)).unwrap()
+    fn go(s: &Engine, r: SuggestReq) -> Option<Suggestion> {
+        crate::block_on(suggest(s, r)).unwrap()
     }
 
     #[test]
@@ -508,13 +511,14 @@ pub(crate) mod tests {
 
     #[test]
     fn local_ms_never_in_future() {
+        use finance_storage::core::Zone;
         let now = now_ms();
-        assert!(local_ms("2999-01-01T10:00") <= now_ms());
-        assert!(local_ms("") >= now);
-        assert!(local_ms("2026-11-20T20:49:00") < now);
+        assert!(local_ms(Zone::Local, "2999-01-01T10:00") <= now_ms());
+        assert!(local_ms(Zone::Local, "") >= now);
+        assert!(local_ms(Zone::Local, "2026-11-20T20:49:00") < now);
         assert_eq!(
-            local_ms("2026-11-20T20:49"),
-            local_ms("2026-11-20T20:49:00")
+            local_ms(Zone::Local, "2026-11-20T20:49"),
+            local_ms(Zone::Local, "2026-11-20T20:49:00")
         );
     }
 }

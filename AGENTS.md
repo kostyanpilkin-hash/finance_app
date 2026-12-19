@@ -13,7 +13,7 @@
 
 ## Структура
 
-- Cargo workspace в корне: `crates/core` (чистая логика), `crates/storage` (SQLCipher, миграции, журнал, sync), `crates/api` (axum `/api/v1`), `crates/bot` (Telegram), `src-tauri` (оболочка). Сборка Rust идёт в корневой `target/`.
+- Cargo workspace в корне: `crates/core` (чистая логика), `crates/storage` (SQLCipher, миграции, журнал, sync), `crates/api` (axum `/api/v1`), `crates/engine` (Telegram-бот, курсы, конвертация — без Tauri), `src-tauri` (оболочка). Сборка Rust идёт в корневой `target/`.
 - Фронт: `src/app` (layout, страницы), `src/pages`, `src/components/ui`, `src/lib`, `src/stores`, `src/i18n/locales/{ru,be,en}.ts` (тип `Locale` из `ru.ts` — be/en обязаны иметь те же ключи).
 - Темы: классы `.theme-*` в `src/index.css`, список в `src/lib/themes.ts` (по умолчанию `emerald`). Новая тема = CSS + запись в `THEMES` + перевод в трёх локалях (тест `themes.test.ts` это проверяет).
 - Иконка: `npm run icon` (`scripts/generate-icon.py` → `tauri icon`), затем удалить `src-tauri/icons/{android,ios}` до этапа мобильных.
@@ -45,15 +45,15 @@
 
 ## Курсы валют
 
-- НБРБ — `api.nbrb.by` (`src-tauri/src/rates.rs`, таблица `exchange_rates`, синхронизируется): итоги, капитал, отчёты.
+- НБРБ — `api.nbrb.by` (`crates/engine/src/rates.rs`, таблица `exchange_rates`, синхронизируется): итоги, капитал, отчёты.
 - БСБ Банк — неофициальный эндпоинт сайта `POST https://mobile.bsb.by/api/v1/free-zone-management/exchange-rates/rates` `{"type":"CARD_ONLINE"|"CARD","bankDepartmentId":7,"period":<ms>}` (без ключа и SLA). `CARD_ONLINE` = курс приложения, `CARD` = по карточкам. Разбор — `crates/storage/src/bsb.rs` (из строк `scaled*Amount`, без float).
 - Котировки БСБ — локальный кэш `bank_rates` (не синхронизируется, пишется напрямую как `settings` — единственное исключение из правила `apply_change`). Текущий снимок живёт 5 минут.
-- Правило выбора курса и арифметика покупки/продажи — `finance_core::fx`; подсказка для формы и бота — `src-tauri/src/fx.rs` (`suggest`, команда `fx_suggest`). Ошибки БСБ → откат на НБРБ, лог `logs/rates.log`.
+- Правило выбора курса и арифметика покупки/продажи — `finance_core::fx`; подсказка для формы и бота — `crates/engine/src/fx.rs` (`suggest`, команда `fx_suggest`). Ошибки БСБ → откат на НБРБ, лог `logs/rates.log`.
 - `accounts.rate_source` (`bsb|nbrb|NULL` = по типу счёта), `transactions.rate_source` (`bsb_app|bsb_card|nbrb|manual`).
 
 ## Telegram-бот
 
-- Модули `src-tauri/src/bot/`: `wizard.rs` (карточки и шаги, ревизия кнопок), `text.rs` (тексты ru/be/en, форматирование), `report.rs` (балансы, сводки), `chart.rs` (PNG-диаграмма), `notify.rs` (расписание, напоминания).
+- Модули `crates/engine/src/bot/`: `wizard.rs` (карточки и шаги, ревизия кнопок), `text.rs` (тексты ru/be/en, форматирование), `report.rs` (балансы, сводки), `chart.rs` (PNG-диаграмма), `notify.rs` (расписание, напоминания).
 - Callback-кнопки: колбэк редактирует активную карточку на месте; текст и команды гасят старую карточку и присылают новую внизу.
 - Ошибки бота: `<appdata>/logs/bot.log` (ротация 1 МБ). Ошибки reqwest — только через `without_url()`, чтобы токен не попал в лог.
 - Настройки уведомлений — локальная таблица `settings`: `bot_{daily,weekly,monthly,reminders}_{enabled,time}`, `bot_weekly_day`, `bot_monthly_day`, `bot_quiet_{enabled,from,to}`, `display_currency`.

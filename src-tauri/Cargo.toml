@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 finance-storage.workspace = true
 finance-api.workspace = true
+finance-engine.workspace = true
 tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "rustls-native-certs"] }
 tokio = { version = "1", features = ["time", "net", "sync"] }
@@ -33,6 +34,5 @@ keyring = { version = "3", features = ["windows-native", "apple-native", "sync-s
 mdns-sd = "0.21.7"
 hostname = "0.4.2"
 local-ip-address = "0.6"
-png = "0.18"
 
 
