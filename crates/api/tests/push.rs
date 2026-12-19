@@ -6,7 +6,7 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode};
 use finance_api::{router, ApiState, PairingHub};
 use finance_storage::db as dbm;
-use finance_storage::migrations::SCHEMA_VERSION;
+use finance_storage::migrations::{MIN_COMPAT_SCHEMA, SCHEMA_VERSION};
 use finance_storage::{repos, Actor, Entity, Source};
 use serde_json::{json, Value};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -129,7 +129,7 @@ async fn push_schema_gate() {
     }]});
 
     for (client, err) in [
-        (SCHEMA_VERSION - 1, "client_outdated"),
+        (MIN_COMPAT_SCHEMA - 1, "client_outdated"),
         (SCHEMA_VERSION + 1, "host_outdated"),
     ] {
         let mut body = op.clone();
@@ -141,11 +141,15 @@ async fn push_schema_gate() {
         assert_eq!(resp["clientSchema"], client);
     }
 
-    let mut body = op.clone();
-    body["schemaVersion"] = json!(SCHEMA_VERSION);
-    let (status, resp) = post_push(app, body).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(resp["results"][0]["status"], "ok");
+    // Inside the compatibility window the gate passes: the exact match and
+    // the oldest still-compatible schema alike.
+    for client in [SCHEMA_VERSION, MIN_COMPAT_SCHEMA] {
+        let mut body = op.clone();
+        body["schemaVersion"] = json!(client);
+        let (status, resp) = post_push(app.clone(), body).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(resp["results"][0]["status"], "ok");
+    }
 }
 
 #[tokio::test]

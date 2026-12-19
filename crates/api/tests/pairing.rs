@@ -6,7 +6,7 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode};
 use finance_api::{is_lan_ip, router, ApiState, PairingHub, PAIR_MAX_FAILURES};
 use finance_storage::db as dbm;
-use finance_storage::migrations::SCHEMA_VERSION;
+use finance_storage::migrations::{MIN_COMPAT_SCHEMA, SCHEMA_VERSION};
 use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -218,7 +218,7 @@ async fn pairing_attempt_limit_locks_and_burns() {
 #[tokio::test]
 async fn pair_schema_mismatch() {
     let (app, _db, _hub) = app();
-    for client in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+    for client in [MIN_COMPAT_SCHEMA - 1, SCHEMA_VERSION + 1] {
         let mut body = pair_body("whatever");
         body["schemaVersion"] = json!(client);
         let (status, resp) = send(&app, post("/api/v1/pair", body, LAN)).await;
@@ -226,11 +226,13 @@ async fn pair_schema_mismatch() {
         assert_eq!(resp["hostSchema"], SCHEMA_VERSION);
         assert_eq!(resp["clientSchema"], client);
     }
-    // Matching schema proceeds to the code check.
-    let mut body = pair_body("whatever");
-    body["schemaVersion"] = json!(SCHEMA_VERSION);
-    let (status, _) = send(&app, post("/api/v1/pair", body, LAN)).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Schemas inside the compatibility window proceed to the code check.
+    for client in [SCHEMA_VERSION, MIN_COMPAT_SCHEMA] {
+        let mut body = pair_body("whatever");
+        body["schemaVersion"] = json!(client);
+        let (status, _) = send(&app, post("/api/v1/pair", body, LAN)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
 }
 
 #[tokio::test]

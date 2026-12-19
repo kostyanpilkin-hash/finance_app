@@ -18,6 +18,22 @@ const SYNC_FIELDS: &str = "
 /// schema is rejected instead of silently losing fields.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
+/// Oldest client schema still allowed to sync with this host.
+/// A client inside [MIN_COMPAT_SCHEMA, SCHEMA_VERSION] exchanges rows even
+/// though it was built before some migrations ran: what it writes stays
+/// valid under the newer schema. Raise this constant only when a migration
+/// is INCOMPATIBLE with old-client rows, i.e. when it:
+/// - changes a primary key or UNIQUE constraint;
+/// - adds/tightens a CHECK an old client's row could violate;
+/// - makes a column semantically required (as spent_by_user_id did in v6);
+/// - changes the value format of an existing column;
+/// - changes the push/pull protocol itself.
+///
+/// Compatible migrations — a new optional column, a new index, a new table
+/// not taking part in the exchange — must NOT raise it, or every older
+/// device is locked out of sync for no reason.
+pub const MIN_COMPAT_SCHEMA: i64 = 7;
+
 const MIGRATIONS: &[&[&str]] = &[
     // ---- v1 ----
     &[

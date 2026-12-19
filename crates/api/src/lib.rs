@@ -26,7 +26,11 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use finance_storage::{db as dbm, migrations::SCHEMA_VERSION, models, repos, Error, Op, Source};
+use finance_storage::{
+    db as dbm,
+    migrations::{MIN_COMPAT_SCHEMA, SCHEMA_VERSION},
+    models, repos, Error, Op, Source,
+};
 
 /// True for addresses that may talk to the host API: loopback, RFC1918,
 /// link-local and IPv6 ULA/link-local. Public IPs and CGNAT are refused.
@@ -73,15 +77,32 @@ pub struct ApiState {
     pub hub: Arc<PairingHub>,
 }
 
+/// How open the router is towards the network it is embedded in.
+pub struct RouterOpts {
+    /// LAN mode (default): only LAN peers may talk at all, and two-phase
+    /// code pairing is exposed.
+    pub lan_only: bool,
+}
+
+impl Default for RouterOpts {
+    fn default() -> Self {
+        Self { lan_only: true }
+    }
+}
+
 /// The router relies on `ConnectInfo<SocketAddr>` being present on every
 /// request (peer filter). Serve it with
 /// `into_make_service_with_connect_info::<SocketAddr>()` or inject
 /// `MockConnectInfo` in tests — requests without it get 403.
 pub fn router(state: ApiState) -> Router {
-    Router::new()
+    router_with(state, RouterOpts::default())
+}
+
+/// Internet-facing routers (`lan_only: false`) never expose code pairing;
+/// the embedding server authenticates devices itself.
+pub fn router_with(state: ApiState, opts: RouterOpts) -> Router {
+    let mut r = Router::new()
         .route("/api/v1/hello", get(hello))
-        .route("/api/v1/pair", post(pair))
-        .route("/api/v1/pair/status", get(pair_status))
         .route("/api/v1/push", post(push))
         .route("/api/v1/pull", get(pull))
         .route("/api/v1/resolve", post(resolve))
@@ -89,9 +110,14 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/v1/attachments/{sha}",
             get(attachment_get).put(attachment_put),
-        )
-        .layer(middleware::from_fn(lan_only))
-        .layer(DefaultBodyLimit::max(MAX_ATTACHMENT_BYTES))
+        );
+    if opts.lan_only {
+        r = r
+            .route("/api/v1/pair", post(pair))
+            .route("/api/v1/pair/status", get(pair_status))
+            .layer(middleware::from_fn(lan_only));
+    }
+    r.layer(DefaultBodyLimit::max(MAX_ATTACHMENT_BYTES))
         .with_state(state)
 }
 
@@ -303,33 +329,47 @@ impl PairingHub {
     }
 }
 
-/// Schema gate shared by /pair and /push: a client built for a different
-/// schema must not proceed. Absent version = pre-0.1.8 client, allowed.
-fn schema_gate(client_schema: Option<i64>) -> Result<(), (StatusCode, Json<Value>)> {
-    let Some(client_schema) = client_schema else {
+/// Ok — syncing is allowed; Err("client_outdated" | "host_outdated").
+/// No version at all means a pre-0.1.8 client, which is allowed; a client
+/// newer than the host means the host must update; a client older than the
+/// compatibility window must update itself; anything inside
+/// [min_compat, current] may sync.
+pub fn schema_verdict(
+    client: Option<i64>,
+    current: i64,
+    min_compat: i64,
+) -> Result<(), &'static str> {
+    let Some(client) = client else {
         return Ok(());
     };
-    if client_schema == SCHEMA_VERSION {
-        return Ok(());
+    if client > current {
+        return Err("host_outdated");
     }
-    let err = if client_schema < SCHEMA_VERSION {
-        "client_outdated"
-    } else {
-        "host_outdated"
-    };
-    Err((
-        StatusCode::CONFLICT,
-        Json(json!({
-            "error": err,
-            "hostSchema": SCHEMA_VERSION,
-            "clientSchema": client_schema,
-        })),
-    ))
+    if client < min_compat {
+        return Err("client_outdated");
+    }
+    Ok(())
+}
+
+/// Schema gate shared by /pair and /push: a client built for an
+/// incompatible schema must not proceed.
+fn schema_gate(client_schema: Option<i64>) -> Result<(), (StatusCode, Json<Value>)> {
+    match schema_verdict(client_schema, SCHEMA_VERSION, MIN_COMPAT_SCHEMA) {
+        Ok(()) => Ok(()),
+        Err(error) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": error,
+                "hostSchema": SCHEMA_VERSION,
+                "clientSchema": client_schema,
+            })),
+        )),
+    }
 }
 
 async fn hello(State(s): State<ApiState>) -> Json<Value> {
     Json(
-        json!({"apiVersion": 1, "deviceId": s.db.device_id, "instanceId": s.db.instance_id, "schemaVersion": SCHEMA_VERSION}),
+        json!({"apiVersion": 1, "deviceId": s.db.device_id, "instanceId": s.db.instance_id, "schemaVersion": SCHEMA_VERSION, "minClientSchema": MIN_COMPAT_SCHEMA}),
     )
 }
 
