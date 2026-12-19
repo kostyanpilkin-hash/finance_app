@@ -138,9 +138,6 @@ async fn tick_inner(state: &Engine, tg: &super::Tg) {
         if setting(state, &sent_key, "") == due.to_string() {
             continue;
         }
-        let _ = state
-            .db
-            .with_conn(|c| repos::setting_set(c, &sent_key, &due.to_string()));
         let result = if job.name == "reminders" {
             send_reminders(state, tg, due).await
         } else {
@@ -154,8 +151,16 @@ async fn tick_inner(state: &Engine, tg: &super::Tg) {
             };
             send_summary(state, tg, job.name, from, due).await
         };
-        if let Err(e) = result {
-            super::log(&format!("notify {}: {e}", job.name));
+        match result {
+            // The marker is written only after a successful send: a failure
+            // (offline, chat not yet linked, telegram hiccup) must not eat
+            // the day's summary — the next tick retries it.
+            Ok(()) => {
+                let _ = state
+                    .db
+                    .with_conn(|c| repos::setting_set(c, &sent_key, &due.to_string()));
+            }
+            Err(e) => super::log(&format!("notify {}: {e}", job.name)),
         }
     }
 }
