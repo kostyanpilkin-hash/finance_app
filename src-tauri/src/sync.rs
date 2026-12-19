@@ -1162,6 +1162,15 @@ pub fn prune_conflicts(state: &AppState) {
         Ok(n) => crate::applog::append("sync.log", &format!("pruned {n} no-op conflicts")),
         Err(e) => crate::applog::append("sync.log", &format!("conflict prune failed: {e}")),
     }
+    // Same startup pass: rows wedged dirty by the pre-fix payload leak would
+    // be skipped by pull forever, so flags without any backing op/conflict
+    // are cleared here. Idempotent; failures are logged, never fatal.
+    let r = state.db.write(|c| dbm::heal_dirty_flags(c));
+    match r {
+        Ok(0) => {}
+        Ok(n) => crate::applog::append("sync.log", &format!("healed {n} stuck dirty flags")),
+        Err(e) => crate::applog::append("sync.log", &format!("dirty heal failed: {e}")),
+    }
 }
 
 #[cfg(test)]
@@ -1533,6 +1542,55 @@ mod tests {
             let n: i64 = c.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
             assert_eq!(n, 1, "page applied normally");
             assert_eq!(repos::setting_get(c, "sync_reconcile")?, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn pull_payload_cannot_infect_local_dirty() {
+        // Regression for the wedged-convergence bug: a row pushed while dirty
+        // used to carry localDirty onto the server, and every replica pulling
+        // the echo marked its copy dirty — after which pull skipped the row
+        // forever and the devices never converged again.
+        let db = pull_db();
+        db.write(|c| {
+            let mut infected = account_row("a1", "srv-a1", 2);
+            infected["localDirty"] = json!(1);
+            let body = pull_page(vec![infected], 7, false);
+            let r = apply_pull(c, &body, None, 0)?;
+            assert!(matches!(r, Applied::Done));
+            let dirty: i64 =
+                c.query_row("SELECT local_dirty FROM accounts WHERE id='a1'", [], |r| {
+                    r.get(0)
+                })?;
+            assert_eq!(dirty, 0, "pulled rows never land dirty");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn pulled_update_overwrites_clean_local_echo() {
+        // The convergence path the bug broke: local row pushed and cleaned,
+        // server then advances the version — the next pull must apply it even
+        // when the payload still carries a stray localDirty (old senders).
+        let db = pull_db();
+        db.write(|c| {
+            add_account(c, "a1", 2, 0);
+            let mut newer = account_row("a1", "srv-renamed", 3);
+            newer["localDirty"] = json!(1);
+            let body = pull_page(vec![newer], 8, false);
+            let r = apply_pull(c, &body, None, 7)?;
+            assert!(matches!(r, Applied::Done));
+            let (v, name, dirty): (i64, String, i64) = c.query_row(
+                "SELECT version, name, local_dirty FROM accounts WHERE id='a1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            assert_eq!(v, 3);
+            assert_eq!(name, "srv-renamed");
+            assert_eq!(dirty, 0);
             Ok(())
         })
         .unwrap();

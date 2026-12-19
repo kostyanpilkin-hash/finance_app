@@ -1769,6 +1769,43 @@ mod tests {
     }
 
     #[test]
+    fn client_write_dirty_local_only_outbox_payload_clean() -> Result<(), Error> {
+        // Regression: the wire payload used to carry localDirty and reinfect
+        // every replica. The flag must stay device-local end to end.
+        let mut d = db();
+        d.mode = db::Mode::Client;
+        d.write(|c| {
+            let a = actor(&d);
+            let acc = repos::account_upsert(
+                c,
+                &d,
+                &a,
+                json!({"name":"Кошелёк","kind":"cash","currency":"BYN"}),
+            )?;
+            let id = acc["id"].as_str().unwrap();
+            let dirty: i64 = c.query_row(
+                "SELECT local_dirty FROM accounts WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            assert_eq!(dirty, 1, "client write marks the row dirty");
+
+            let payload: String = c.query_row(
+                "SELECT payload_json FROM outbox WHERE entity_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert!(
+                v.get("localDirty").is_none(),
+                "wire payload must not carry localDirty: {payload}"
+            );
+            assert_eq!(v["name"].as_str().unwrap(), "Кошелёк");
+            Ok(())
+        })
+    }
+
+    #[test]
     fn reset_replicated_keeps_local_settings() -> Result<(), Error> {
         let d = db();
         d.write(|c| {

@@ -238,6 +238,12 @@ pub fn write_row(conn: &Connection, table: &str, row: &Value) -> Result<(), Erro
     let mut names = Vec::new();
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     for col in &cols {
+        // local_dirty is device-local bookkeeping, never user data: if a row
+        // carrying it were applied as-is, every replica would mark the row
+        // dirty and the pull side would then skip its updates forever.
+        if col == "local_dirty" {
+            continue;
+        }
         let key = snake_to_camel(col);
         if let Some(v) = map.get(&key) {
             names.push(col.clone());
@@ -321,9 +327,6 @@ pub fn apply_change(
         for (k, v) in extra {
             map.insert((*k).to_string(), v.clone());
         }
-        if dirty {
-            map.insert("localDirty".into(), json!(1));
-        }
         row
     };
     let action = match op {
@@ -371,6 +374,14 @@ pub fn apply_change(
             "restore"
         }
     };
+
+    // Dirty is device-local state, so it is set with explicit SQL rather than
+    // through the row payload — write_row deliberately ignores localDirty.
+    if dirty {
+        ctx.conn
+            .prepare_cached(&format!("UPDATE {table} SET local_dirty=1 WHERE id=?1"))?
+            .execute([id])?;
+    }
 
     let after = row_json(ctx.conn, table, id)?;
     // A delete on a non-existent row is a no-op; don't pollute the journal.
@@ -495,7 +506,14 @@ fn record_sync_side(
             .execute(rusqlite::params![seq, id])?;
     } else {
         // Queue for the host. `payload` read back from the row for fidelity.
-        let row = row_json(ctx.conn, entity.table(), id)?;
+        let row = row_json(ctx.conn, entity.table(), id)?.map(|mut r| {
+            // Device-local bookkeeping never goes on the wire: receivers on
+            // older versions would persist it and wedge the row dirty.
+            if let Some(m) = r.as_object_mut() {
+                m.remove("localDirty");
+            }
+            r
+        });
         let op_id = Sha256::digest(format!("{}:{}:{}", entity.table(), id, now_iso())).to_vec();
         let op_id = data_encoding::HEXLOWER.encode(&op_id[..12]);
         let op_s = match op {
@@ -565,6 +583,39 @@ pub fn prune_noop_conflicts(conn: &Connection) -> Result<usize, Error> {
     Ok(n)
 }
 
+/// Startup repair for rows wedged dirty by the pre-fix payload leak
+/// (localDirty travelled with sync payloads and infected every replica).
+/// A dirty flag is only meaningful while an outbox op or an open conflict
+/// backs it; anything else makes pull skip the row's updates forever.
+/// Returns the number of flags cleared.
+pub fn heal_dirty_flags(conn: &Connection) -> Result<usize, Error> {
+    let mut total = 0;
+    for entity in Entity::all() {
+        let table = entity.table();
+        if !table_has_id(conn, table)? || !table_has_column(conn, table, "local_dirty")? {
+            continue;
+        }
+        total += conn.execute(
+            &format!(
+                "UPDATE {table} SET local_dirty=0 WHERE local_dirty<>0
+                 AND NOT EXISTS (SELECT 1 FROM outbox WHERE entity_id = {table}.id)
+                 AND NOT EXISTS (SELECT 1 FROM conflicts WHERE entity_id = {table}.id AND resolved_at IS NULL)"
+            ),
+            [],
+        )?;
+    }
+    Ok(total)
+}
+
+/// True when `table` carries `column`.
+pub fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, Error> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names.iter().any(|n| n == column))
+}
+
 /// True when `table` exists in this schema and carries an `id` column.
 /// Tables added by later migrations (shared_settings before v8) are skipped
 /// by journal rebuild/reset instead of failing.
@@ -631,9 +682,12 @@ pub fn enqueue_existing(
     id: &str,
     base_version: Option<i64>,
 ) -> Result<(), Error> {
-    let Some(row) = row_json(conn, entity.table(), id)? else {
+    let Some(mut row) = row_json(conn, entity.table(), id)? else {
         return Ok(());
     };
+    if let Some(m) = row.as_object_mut() {
+        m.remove("localDirty");
+    }
     let op_id = Sha256::digest(format!("{}:{}:requeue", entity.table(), id)).to_vec();
     let op_id = data_encoding::HEXLOWER.encode(&op_id[..12]);
     conn.prepare_cached(
@@ -758,5 +812,82 @@ mod tests {
     fn same_content_non_object() {
         assert!(!same_content(&Value::Null, &json!({"id": "a"})));
         assert!(!same_content(&json!({"id": "a"}), &Value::Null));
+    }
+
+    #[test]
+    fn heal_clears_only_unbacked_dirty_flags() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE accounts (id TEXT PRIMARY KEY, local_dirty INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE outbox (op_id TEXT PRIMARY KEY, entity TEXT, entity_id TEXT);
+             CREATE TABLE conflicts (id TEXT PRIMARY KEY, entity TEXT, entity_id TEXT, resolved_at TEXT);",
+        )
+        .unwrap();
+        c.execute_batch(
+            "INSERT INTO accounts (id, local_dirty) VALUES
+               ('wedged', 1),   -- no outbox, no conflict → healed
+               ('queued', 1),   -- outbox entry backs it → kept
+               ('conflicted', 1), -- open conflict backs it → kept
+               ('resolvedcf', 1), -- conflict already resolved → healed
+               ('clean', 0);
+             INSERT INTO outbox (op_id, entity, entity_id) VALUES ('o1', 'accounts', 'queued');
+             INSERT INTO conflicts (id, entity, entity_id, resolved_at) VALUES
+               ('c1', 'accounts', 'conflicted', NULL),
+               ('c2', 'accounts', 'resolvedcf', '2026-01-01');",
+        )
+        .unwrap();
+        assert_eq!(heal_dirty_flags(&c).unwrap(), 2);
+        let dirty = |id: &str| -> i64 {
+            c.query_row("SELECT local_dirty FROM accounts WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(dirty("wedged"), 0);
+        assert_eq!(dirty("queued"), 1);
+        assert_eq!(dirty("conflicted"), 1);
+        assert_eq!(dirty("resolvedcf"), 0);
+        assert_eq!(dirty("clean"), 0);
+    }
+
+    #[test]
+    fn write_row_never_persists_local_dirty() {
+        // Regression: a payload carrying localDirty used to reinfect every
+        // replica that applied it, and dirty rows are skipped by pull — the
+        // row then diverged permanently. The write seam must strip it.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute(
+            "CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, local_dirty INTEGER NOT NULL DEFAULT 0)",
+            [],
+        )
+        .unwrap();
+        write_row(
+            &c,
+            "accounts",
+            &json!({"id": "a1", "name": "x", "localDirty": 1}),
+        )
+        .unwrap();
+        let d: i64 = c
+            .query_row("SELECT local_dirty FROM accounts WHERE id='a1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(d, 0, "insert strips localDirty");
+        // An update must not clear a locally-set flag either — the column is
+        // simply never part of the write.
+        c.execute("UPDATE accounts SET local_dirty=1 WHERE id='a1'", [])
+            .unwrap();
+        write_row(
+            &c,
+            "accounts",
+            &json!({"id": "a1", "name": "y", "localDirty": 0}),
+        )
+        .unwrap();
+        let d: i64 = c
+            .query_row("SELECT local_dirty FROM accounts WHERE id='a1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(d, 1, "update leaves the local flag alone");
     }
 }
