@@ -1615,4 +1615,197 @@ mod tests {
         assert_eq!(repos::next_due(today, "monthly", 15, None), "2027-01-15");
         assert_eq!(repos::next_due(today, "yearly", 1, Some(3)), "2027-03-01");
     }
+
+    /// Tables holding one row per replicated entity, in journal order.
+    fn replicated_tables() -> Vec<&'static str> {
+        Entity::all()
+            .iter()
+            .map(|e| e.table())
+            .filter(|t| *t != "shared_settings") // table lands with its migration
+            .collect()
+    }
+
+    #[test]
+    fn rebuild_sync_log_orders_by_entity_then_time() -> Result<(), Error> {
+        let d = db();
+        d.write(|c| {
+            let a = actor(&d);
+            repos::user_upsert(c, &d, &a, json!({"name":"Иван"}))?;
+            let acc =
+                repos::account_upsert(c, &d, &a, json!({"name":"Карта","kind":"card","currency":"BYN"}))?;
+            let cat = repos::category_upsert(c, &d, &a, json!({"name":"Еда","kind":"expense"}))?;
+            let t1 = repos::transaction_upsert(
+                c,
+                &d,
+                &a,
+                json!({"kind":"expense","occurredAt":"2026-11-02T10:00:00","accountId":acc["id"],"amountMinor":100,"categoryId":cat["id"]}),
+            )?;
+            let t2 = repos::transaction_upsert(
+                c,
+                &d,
+                &a,
+                json!({"kind":"expense","occurredAt":"2026-11-02T11:00:00","accountId":acc["id"],"amountMinor":200,"categoryId":cat["id"]}),
+            )?;
+            repos::apply(&d, c, &a, Entity::Transactions, models::Op::Delete, t1["id"].as_str().unwrap(), None)?;
+
+            let expected: i64 = replicated_tables()
+                .iter()
+                .map(|t| {
+                    c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0))
+                        .unwrap()
+                })
+                .sum();
+
+            let max_seq = db::rebuild_sync_log(c)?;
+            assert_eq!(max_seq, expected, "max seq = rows in every replicated table");
+
+            // Dense 1..=max.
+            let (count, min, max): (i64, i64, i64) = c.query_row(
+                "SELECT COUNT(*), MIN(seq), MAX(seq) FROM sync_log",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            assert_eq!((count, min, max), (expected, 1, expected), "seq dense");
+
+            // Every row's seq column matches its journal entry.
+            for t in replicated_tables() {
+                let mismatched: i64 = c.query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM sync_log sl JOIN {t} x ON x.id = sl.entity_id
+                         WHERE sl.entity = '{t}' AND x.seq != sl.seq"
+                    ),
+                    [],
+                    |r| r.get(0),
+                )?;
+                assert_eq!(mismatched, 0, "{t} seq matches sync_log");
+                let dirty: i64 =
+                    c.query_row(&format!("SELECT COALESCE(SUM(local_dirty),0) FROM {t}"), [], |r| r.get(0))?;
+                assert_eq!(dirty, 0, "{t} clean");
+            }
+
+            // Ops: deleted transaction → delete, audit rows → audit.
+            let op: String = c.query_row(
+                "SELECT op FROM sync_log WHERE entity = 'transactions' AND entity_id = ?1",
+                [t2["id"].as_str().unwrap()],
+                |r| r.get(0),
+            )?;
+            assert_eq!(op, "upsert");
+            let op: String = c.query_row(
+                "SELECT op FROM sync_log WHERE entity = 'transactions' AND entity_id = ?1",
+                [t1["id"].as_str().unwrap()],
+                |r| r.get(0),
+            )?;
+            assert_eq!(op, "delete", "deleted transaction");
+            let audit_ops: i64 = c.query_row(
+                "SELECT COUNT(*) FROM sync_log WHERE entity = 'audit_log' AND op != 'audit'",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(audit_ops, 0, "audit rows journaled as audit");
+
+            // Entity order: users before accounts before transactions.
+            let span = |e: &str| {
+                c.query_row(
+                    "SELECT MIN(seq), MAX(seq) FROM sync_log WHERE entity = ?1",
+                    [e],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+                )
+                .unwrap()
+            };
+            let users = span("users");
+            let accounts = span("accounts");
+            let txs = span("transactions");
+            assert!(users.1 < accounts.0, "users precede accounts");
+            assert!(accounts.1 < txs.0, "accounts precede transactions");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn enqueue_existing_requeues_row_once() -> Result<(), Error> {
+        let d = db();
+        d.write(|c| {
+            // Missing id → Ok, nothing queued.
+            db::enqueue_existing(c, Entity::Accounts, "no-such-id", None)?;
+            let queued: i64 = c.query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get(0))?;
+            assert_eq!(queued, 0, "missing row queues nothing");
+
+            let a = actor(&d);
+            let acc = repos::account_upsert(
+                c,
+                &d,
+                &a,
+                json!({"name":"Кошелёк","kind":"cash","currency":"BYN"}),
+            )?;
+            let id = acc["id"].as_str().unwrap();
+            let dirty: i64 = c.query_row(
+                "SELECT local_dirty FROM accounts WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            assert_eq!(dirty, 0, "host write starts clean");
+
+            db::enqueue_existing(c, Entity::Accounts, id, Some(3))?;
+            db::enqueue_existing(c, Entity::Accounts, id, Some(3))?;
+
+            let rows: Vec<(String, Option<i64>, String)> = c
+                .prepare("SELECT op, base_version, payload_json FROM outbox")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            assert_eq!(rows.len(), 1, "second enqueue replaces, not duplicates");
+            let (op, base_version, payload) = &rows[0];
+            assert_eq!(op, "upsert");
+            assert_eq!(*base_version, Some(3));
+            assert!(payload.contains("Кошелёк"), "payload carries the row");
+
+            let dirty: i64 = c.query_row(
+                "SELECT local_dirty FROM accounts WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            assert_eq!(dirty, 1, "row marked dirty");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn reset_replicated_keeps_local_settings() -> Result<(), Error> {
+        let d = db();
+        d.write(|c| {
+            let a = actor(&d);
+            repos::user_upsert(c, &d, &a, json!({"name":"Иван"}))?;
+            let acc =
+                repos::account_upsert(c, &d, &a, json!({"name":"Карта","kind":"card","currency":"BYN"}))?;
+            let cat = repos::category_upsert(c, &d, &a, json!({"name":"Еда","kind":"expense"}))?;
+            repos::transaction_upsert(
+                c,
+                &d,
+                &a,
+                json!({"kind":"expense","occurredAt":"2026-11-02T10:00:00","accountId":acc["id"],"amountMinor":100,"categoryId":cat["id"]}),
+            )?;
+            c.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('theme', 'emerald')",
+                [],
+            )?;
+
+            db::reset_replicated(c)?;
+
+            for t in [
+                "users",
+                "accounts",
+                "transactions",
+                "audit_log",
+                "outbox",
+                "conflicts",
+                "sync_log",
+            ] {
+                let n: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))?;
+                assert_eq!(n, 0, "{t} wiped");
+            }
+            let theme: String =
+                c.query_row("SELECT value FROM settings WHERE key = 'theme'", [], |r| r.get(0))?;
+            assert_eq!(theme, "emerald", "local settings survive");
+            Ok(())
+        })
+    }
 }

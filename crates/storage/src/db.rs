@@ -565,6 +565,123 @@ pub fn prune_noop_conflicts(conn: &Connection) -> Result<usize, Error> {
     Ok(n)
 }
 
+/// True when `table` exists in this schema and carries an `id` column.
+/// Tables added by later migrations (shared_settings before v8) are skipped
+/// by journal rebuild/reset instead of failing.
+fn table_has_id(conn: &Connection, table: &str) -> Result<bool, Error> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names.iter().any(|n| n == "id"))
+}
+
+/// Rebuilds the host journal from scratch: wipes sync_log, then re-enters
+/// every replicated row in entity order (Entity::all()) ordered by
+/// `updated_at, id` inside each table. Rows are stamped with their new seq
+/// and marked clean. Returns the max seq (0 for an empty db). Runs inside the
+/// caller's transaction.
+pub fn rebuild_sync_log(conn: &Connection) -> Result<i64, Error> {
+    conn.execute("DELETE FROM sync_log", [])?;
+    conn.execute("DELETE FROM sqlite_sequence WHERE name = 'sync_log'", [])?;
+    let mut max_seq = 0i64;
+    for entity in Entity::all() {
+        let table = entity.table();
+        if !table_has_id(conn, table)? {
+            continue;
+        }
+        let select = if entity.has_deleted_at() {
+            format!("SELECT id, version, deleted_at FROM {table} ORDER BY updated_at, id")
+        } else {
+            format!("SELECT id, version, NULL FROM {table} ORDER BY updated_at, id")
+        };
+        let rows: Vec<(String, i64, Option<String>)> = conn
+            .prepare(&select)?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (id, version, deleted_at) in rows {
+            let op = match entity {
+                Entity::AuditLog => "audit",
+                _ if deleted_at.is_some() => "delete",
+                _ => "upsert",
+            };
+            let seq: i64 = conn
+                .prepare_cached(
+                    "INSERT INTO sync_log (entity, entity_id, version, op, ts) VALUES (?1,?2,?3,?4,?5) RETURNING seq",
+                )?
+                .query_row(rusqlite::params![table, id, version, op, now_iso()], |r| {
+                    r.get(0)
+                })?;
+            conn.prepare_cached(&format!(
+                "UPDATE {table} SET seq = ?1, local_dirty = 0 WHERE id = ?2"
+            ))?
+            .execute(rusqlite::params![seq, id])?;
+            max_seq = seq;
+        }
+    }
+    Ok(max_seq)
+}
+
+/// Re-queues an existing row for push as an upsert (deleted rows travel with
+/// their deletedAt filled). The op_id is stable — a repeat replaces the
+/// pending entry instead of duplicating it. Missing id is a no-op.
+pub fn enqueue_existing(
+    conn: &Connection,
+    entity: Entity,
+    id: &str,
+    base_version: Option<i64>,
+) -> Result<(), Error> {
+    let Some(row) = row_json(conn, entity.table(), id)? else {
+        return Ok(());
+    };
+    let op_id = Sha256::digest(format!("{}:{}:requeue", entity.table(), id)).to_vec();
+    let op_id = data_encoding::HEXLOWER.encode(&op_id[..12]);
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO outbox (op_id, entity, entity_id, op, base_version, payload_json, created_at)
+         VALUES (?1,?2,?3,'upsert',?4,?5,?6)",
+    )?
+    .execute(rusqlite::params![
+        op_id,
+        entity.table(),
+        id,
+        base_version,
+        row.to_string(),
+        now_iso()
+    ])?;
+    conn.prepare_cached(&format!(
+        "UPDATE {} SET local_dirty = 1 WHERE id = ?1",
+        entity.table()
+    ))?
+    .execute([id])?;
+    Ok(())
+}
+
+/// Wipes every replicated table plus the sync state (outbox, conflicts,
+/// sync_log, pairing/bot tables), keeping local-only tables such as settings.
+/// Used when local data is replaced by a cloud family's content. Runs inside
+/// the caller's transaction.
+pub fn reset_replicated(conn: &Connection) -> Result<(), Error> {
+    for entity in Entity::all() {
+        if table_has_id(conn, entity.table())? {
+            conn.execute(&format!("DELETE FROM {}", entity.table()), [])?;
+        }
+    }
+    for table in [
+        "outbox",
+        "conflicts",
+        "sync_log",
+        "tg_sessions",
+        "telegram_links",
+        "tg_pair_codes",
+        "device_pair_codes",
+        "devices",
+    ] {
+        conn.execute(&format!("DELETE FROM {table}"), [])?;
+    }
+    conn.execute("DELETE FROM sqlite_sequence WHERE name = 'sync_log'", [])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
