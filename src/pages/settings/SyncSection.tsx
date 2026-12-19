@@ -10,6 +10,8 @@ import { pairErrorText, syncErrorText } from "@/lib/syncError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
+import { ConflictCard } from "@/components/ConflictCard";
+import { groupConflicts, type ConflictItem } from "@/lib/conflictDiff";
 
 function localTime(iso: string | null | undefined): string | null {
   if (!iso) return null;
@@ -170,14 +172,6 @@ export function SyncSection() {
   );
 }
 
-interface ConflictItem {
-  id: string;
-  entity: string;
-  entityId: string;
-  local: string;
-  server: string;
-}
-
 function ConflictsBlock() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -197,46 +191,21 @@ function ConflictsBlock() {
     },
   });
   if (!list.data?.length) return null;
-  const short = (json: string) => {
-    try {
-      const v = JSON.parse(json);
-      const name = v.name ?? v.amountMinor ?? v.payload?.name ?? v.payload?.amountMinor ?? "";
-      return name !== "" ? String(name) : JSON.stringify(v).slice(0, 60);
-    } catch {
-      return json.slice(0, 60);
-    }
-  };
-  // Thousands of stale duplicates once shipped as one card each — group by
-  // the entity they fight over and resolve the whole group in one click.
-  const groups = new Map<string, ConflictItem[]>();
-  for (const c of list.data) {
-    const k = `${c.entity}|${c.entityId}`;
-    const g = groups.get(k) ?? [];
-    g.push(c);
-    groups.set(k, g);
-  }
-  const entries = [...groups.entries()];
+  const entries = groupConflicts(list.data);
   const shown = entries.slice(0, 20);
   return (
     <div>
       <div className="mb-1 font-medium text-destructive">{t("ui.conflicts")}: {list.data.length}</div>
-      {shown.map(([key, group]) => {
-        const c = group[0];
-        return (
-          <div key={key} className="mb-2 space-y-1 rounded-xl border border-destructive/40 bg-card p-3">
-            <div className="text-xs text-muted-foreground">
-              {t(`ui.entity.${c.entity}`, { defaultValue: c.entity })}
-              {group.length > 1 && ` ×${group.length}`} · {t("ui.conflictHint")}
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="flex-1 truncate">{t("ui.variantA")}: {short(c.local)}</span>
-              <Button size="sm" onClick={() => resolve.mutate({ group, winner: "local" })}>{t("ui.keepA")}</Button>
-              <span className="flex-1 truncate">{t("ui.variantB")}: {short(c.server)}</span>
-              <Button size="sm" variant="outline" onClick={() => resolve.mutate({ group, winner: "server" })}>{t("ui.keepB")}</Button>
-            </div>
-          </div>
-        );
-      })}
+      <div className="space-y-2">
+        {shown.map(([key, group]) => (
+          <ConflictCard
+            key={key}
+            group={group}
+            resolving={resolve.isPending}
+            onResolve={(winner) => resolve.mutate({ group, winner })}
+          />
+        ))}
+      </div>
       {entries.length > shown.length && (
         <p className="text-xs text-muted-foreground">{t("ui.conflictsMore", { count: entries.length - shown.length })}</p>
       )}
