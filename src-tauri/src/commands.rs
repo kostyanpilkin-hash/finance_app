@@ -1,7 +1,7 @@
 use finance_storage::{models, repos, seed_categories, Entity};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::blocking::run;
 use crate::state::AppState;
@@ -136,6 +136,11 @@ const PROTECTED_SETTINGS: &[&str] = &[
     "auto_backup_month",
     "tg_bot_username",
     "tg_enabled",
+    "sync_kind",
+    "sync_epoch",
+    "sync_reconcile",
+    "cloud_family_id",
+    "cloud_email",
 ];
 
 pub(crate) fn setting_writable(key: &str) -> bool {
@@ -699,6 +704,55 @@ pub async fn sync_status(state: State<'_, AppState>) -> Result<Value, String> {
 #[tauri::command]
 pub async fn sync_now(state: State<'_, AppState>) -> Result<Value, String> {
     crate::sync::sync_now(&state).await
+}
+
+/// Cloud connection overview for the settings page.
+#[tauri::command]
+pub async fn cloud_status(state: State<'_, AppState>) -> Result<Value, String> {
+    let db = state.db.share();
+    run(move || {
+        db.with_read_conn(|c| {
+            let kind = if repos::setting_get(c, "sync_kind")?.as_deref() == Some("cloud") {
+                "cloud"
+            } else {
+                "lan"
+            };
+            Ok(json!({
+                "kind": kind,
+                "url": repos::setting_get(c, "host_url")?,
+                "defaultUrl": crate::cloud::CLOUD_DEFAULT_URL,
+                "familyId": repos::setting_get(c, "cloud_family_id")?,
+                "email": repos::setting_get(c, "cloud_email")?,
+                "mode": if db.is_host() { "host" } else { "client" },
+            }))
+        })
+        .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// One-shot move of the family data onto the cloud server; progress is
+/// reported as `cloud-upload-progress` events.
+#[tauri::command]
+pub async fn cloud_upload(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+    code: String,
+    device_name: String,
+    carry_telegram: bool,
+) -> Result<(), String> {
+    crate::cloud::upload(
+        &state,
+        &url,
+        &code,
+        &device_name,
+        carry_telegram,
+        move |p| {
+            let _ = app.emit("cloud-upload-progress", p);
+        },
+    )
+    .await
 }
 
 /// Paired (non-revoked) devices with last-seen times — host settings page.

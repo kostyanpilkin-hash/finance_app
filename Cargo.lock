@@ -1263,11 +1263,13 @@ dependencies = [
 name = "finance-app"
 version = "0.5.2"
 dependencies = [
+ "axum",
  "chrono",
  "finance-api",
  "finance-engine",
  "finance-storage",
  "hostname",
+ "iana-time-zone",
  "keyring",
  "local-ip-address",
  "mdns-sd",

@@ -1,6 +1,7 @@
 mod applog;
 mod blocking;
 mod bot;
+mod cloud;
 mod commands;
 mod keystore;
 mod net;
@@ -85,6 +86,8 @@ pub fn run() {
             commands::pairing_decide,
             commands::pair_to_host,
             commands::sync_status,
+            commands::cloud_status,
+            commands::cloud_upload,
             commands::sync_now,
             commands::devices_list,
             commands::discover_hosts,
