@@ -76,6 +76,7 @@ jobs:
         env:
           # Fine-grained PAT with Contents: Read & Write on finance_app_public only.
           GITHUB_TOKEN: ${{ secrets.PUBLIC_RELEASES_TOKEN }}
+          VITE_CLOUD_UI: "1"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:

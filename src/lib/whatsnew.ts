@@ -10,6 +10,35 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.6.0",
+    items: {
+      ru: [
+        "Облако: синхронизация устройств через сервер — изменения видны на всех компьютерах семьи за секунды, даже когда остальные выключены",
+        "Бот работает круглосуточно: принимает операции и отвечает, даже когда приложение закрыто везде",
+        "Сводки и напоминания приходят по расписанию независимо от открытого приложения",
+        "Новое устройство подключается кодом — все данные приезжают на него сами",
+        "Конфликты синхронизации всплывают окном сразу и показывают таблицу различающихся полей",
+        "Исправлена рассинхронизация записей после конфликтов — строки больше не замирают навсегда",
+      ],
+      be: [
+        "Воблака: сінхранізацыя прылад праз сервер — змены відаць на ўсіх камп'ютарах сям'і за секунды, нават калі астатнія выключаны",
+        "Бот працуе кругласутачна: прымае аперацыі і адказвае, нават калі праграма закрыта ўсюды",
+        "Зводкі і напаміны прыходзяць па раскладзе незалежна ад адкрытай праграмы",
+        "Новая прылада падключаецца кодам — усе даныя прыязджаюць на яе самі",
+        "Канфлікты сінхранізацыі усплываюць акном адразу і паказваюць табліцу палёў, якія адрозніваюцца",
+        "Выпраўлена рассінхранізацыя запісаў пасля канфліктаў — радкі больш не замираюць назаўжды",
+      ],
+      en: [
+        "Cloud: devices sync through the server — changes show up on every family computer within seconds, even when the rest are off",
+        "The bot works around the clock: it accepts entries and replies even when the app is closed everywhere",
+        "Summaries and reminders arrive on schedule whether or not the app is open",
+        "A new device joins with a code — all data downloads to it by itself",
+        "Sync conflicts pop up immediately with a table of the fields that differ",
+        "Fixed records falling out of sync after conflicts — rows no longer freeze forever",
+      ],
+    },
+  },
+  {
     version: "0.5.2",
     items: {
       ru: [
