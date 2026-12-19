@@ -3,5 +3,7 @@
 pub mod fx;
 pub mod money;
 pub mod periods;
+pub mod zone;
 
 pub use money::{Currency, Money, MoneyError};
+pub use zone::Zone;

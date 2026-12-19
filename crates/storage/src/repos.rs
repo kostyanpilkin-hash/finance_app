@@ -386,7 +386,7 @@ pub fn transaction_upsert(
         return Err(Error::Invalid(format!("bad kind {}", t.kind)));
     }
     // Operations may not be dated in the future (calendar day, local time).
-    let today = chrono::Local::now().date_naive().to_string();
+    let today = db.zone.today().to_string();
     if t.occurred_at.get(..10).unwrap_or("") > today.as_str() {
         return Err(Error::Invalid("future date".into()));
     }
@@ -1080,6 +1080,7 @@ pub fn reminder_upsert(
         map.insert(
             "nextDue".into(),
             json!(next_due(
+                db.zone.today(),
                 &rule,
                 req_i64(map, "ruleDay").unwrap_or(1),
                 map.get("ruleMonth").and_then(|v| v.as_i64())
@@ -1098,10 +1099,14 @@ pub fn reminder_upsert(
     get_row(conn, Entity::Reminders, &id)
 }
 
-/// Compute next due date (local) for a rule.
-pub fn next_due(rule_type: &str, rule_day: i64, rule_month: Option<i64>) -> String {
+/// Compute next due date for a rule, counting from `today`.
+pub fn next_due(
+    today: chrono::NaiveDate,
+    rule_type: &str,
+    rule_day: i64,
+    rule_month: Option<i64>,
+) -> String {
     use chrono::Datelike;
-    let today = chrono::Local::now().date_naive();
     match rule_type {
         "weekly" => {
             let target = (rule_day - 1).clamp(0, 6);
@@ -1161,7 +1166,7 @@ pub fn reminder_resolve(
     let day = r["ruleDay"].as_i64().unwrap_or(1);
     let month = r["ruleMonth"].as_i64();
     let due = r["nextDue"].as_str().unwrap_or("").to_string();
-    let next = next_due_after(&rule, day, month, &due);
+    let next = next_due_after(db.zone.today(), &rule, day, month, &due);
     let map = r.as_object_mut().unwrap();
     map.insert("nextDue".into(), json!(next));
     apply(db, conn, actor, Entity::Reminders, Op::Upsert, id, Some(r))?;
@@ -1181,10 +1186,16 @@ pub fn reminder_resolve(
     Ok(())
 }
 
-fn next_due_after(rule_type: &str, _rule_day: i64, _rule_month: Option<i64>, due: &str) -> String {
+fn next_due_after(
+    today: chrono::NaiveDate,
+    rule_type: &str,
+    _rule_day: i64,
+    _rule_month: Option<i64>,
+    due: &str,
+) -> String {
     use chrono::Datelike;
-    let d = chrono::NaiveDate::parse_from_str(&due[..due.len().min(10)], "%Y-%m-%d")
-        .unwrap_or_else(|_| chrono::Local::now().date_naive());
+    let d =
+        chrono::NaiveDate::parse_from_str(&due[..due.len().min(10)], "%Y-%m-%d").unwrap_or(today);
     match rule_type {
         "weekly" => (d + chrono::Duration::days(7)).to_string(),
         "yearly" => chrono::NaiveDate::from_ymd_opt(d.year() + 1, d.month(), d.day())

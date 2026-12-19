@@ -120,6 +120,7 @@ impl db::Db {
             device_id,
             instance_id,
             attachments_dir: attachments_dir.join("attachments"),
+            zone: finance_core::Zone::Local,
         })
     }
 
@@ -174,6 +175,13 @@ impl db::Db {
             )?;
             Ok(())
         })
+    }
+
+    /// Same handle with another wall-clock zone (the server opens family dbs
+    /// with the family zone).
+    pub fn with_zone(mut self, zone: finance_core::Zone) -> Self {
+        self.zone = zone;
+        self
     }
 
     /// Provision a DB key for `instance_id`: read from the OS key store or
@@ -1563,5 +1571,48 @@ mod tests {
         assert_eq!(v.len(), 1);
         assert_eq!(v[0]["id"], "rate");
         Ok(())
+    }
+
+    #[test]
+    fn future_date_check_uses_db_zone() {
+        let east = finance_core::Zone::parse("Pacific/Kiritimati").unwrap();
+        let west = finance_core::Zone::parse("Pacific/Pago_Pago").unwrap();
+        let date = east.today().to_string();
+        assert!(date > west.today().to_string());
+        for (zone, accepted) in [(east, true), (west, false)] {
+            let d = db().with_zone(zone);
+            let r = d.with_conn(|c| {
+                let a = actor(&d);
+                let acc = repos::account_upsert(
+                    c,
+                    &d,
+                    &a,
+                    json!({"name":"Наличные","kind":"cash","currency":"BYN"}),
+                )?;
+                let cat = repos::category_upsert(
+                    c,
+                    &d,
+                    &a,
+                    json!({"name":"Еда","kind":"expense","icon":"tag"}),
+                )?;
+                repos::transaction_upsert(
+                    c,
+                    &d,
+                    &a,
+                    json!({
+                        "kind":"expense","occurredAt":format!("{date}T00:30:00"),
+                        "accountId":acc["id"],"amountMinor":100,"categoryId":cat["id"]
+                    }),
+                )
+            });
+            assert_eq!(r.is_ok(), accepted, "zone {}", zone.name());
+        }
+    }
+
+    #[test]
+    fn next_due_counts_from_given_today() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        assert_eq!(repos::next_due(today, "monthly", 15, None), "2027-01-15");
+        assert_eq!(repos::next_due(today, "yearly", 1, Some(3)), "2027-03-01");
     }
 }

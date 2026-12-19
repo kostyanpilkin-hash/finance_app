@@ -166,6 +166,9 @@ pub struct Db {
     pub instance_id: String,
     /// Files (receipt photos) live next to the db.
     pub attachments_dir: std::path::PathBuf,
+    /// Wall-clock zone for date rules (future-date check, reminders). Local on
+    /// devices, the family zone on the server.
+    pub zone: finance_core::Zone,
 }
 
 impl Db {
@@ -178,6 +181,7 @@ impl Db {
             device_id: self.device_id.clone(),
             instance_id: self.instance_id.clone(),
             attachments_dir: self.attachments_dir.clone(),
+            zone: self.zone,
         }
     }
 
